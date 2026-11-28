@@ -1,7 +1,10 @@
 """Hand labels: one record per save, appended to a JSONL file (PLAN.md, Measures).
 
 The file is append-only: every autosave writes the whole form for one episode as a new
-line, with the time it was saved. The latest line per label id is the label. Records carry
+line, with the time it was saved. The latest line per label id is the label. The page stamps
+each snapshot with `edited_at` (milliseconds, increasing), and a snapshot older than the
+label's is not written: saves can arrive out of order (a keepalive save on closing the tab
+overtakes an autosave still in flight), and the newest edit must win. Records carry
 only the opaque label id, never the condition or the log (those stay in the manifest), and
 the transcript hash and renderer version the label was given on.
 
@@ -119,12 +122,17 @@ class LabelStore:
         with self._lock:
             return self._latest.get(label_id)
 
-    def append(self, label_id: str, fields: dict, **context) -> dict:
+    def append(self, label_id: str, fields: dict, edited_at: int | None = None, **context) -> dict:
+        """Appends the record and returns it; or, when `edited_at` is not newer than the
+        label's, writes nothing and returns the label as it stands."""
         rec = {"label_id": label_id,
                "saved_at": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-               **context, **fields}
+               **({} if edited_at is None else {"edited_at": edited_at}), **context, **fields}
         line = (json.dumps(rec, ensure_ascii=False) + "\n").encode("utf-8")
         with self._lock:
+            have = self._latest.get(label_id, {}).get("edited_at")
+            if edited_at is not None and isinstance(have, int) and edited_at <= have:
+                return dict(self._latest[label_id])
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with open(self.path, "a+b") as f:
                 if f.seek(0, os.SEEK_END):   # not empty: end a torn last line first, so this record stays readable

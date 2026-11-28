@@ -33,7 +33,7 @@ async function pageFetch(url, opt = {}) {
   const method = opt.method || "GET";
   const body = opt.body ? JSON.parse(opt.body) : {};
   requests.push({ method, path: u.pathname, label_id: body.label_id ?? null, fields: body.fields ?? null,
-                  keepalive: !!opt.keepalive });
+                  edited_at: body.edited_at ?? null, keepalive: !!opt.keepalive });
   if (hold && !hold.seen && hold.method === method && hold.path === u.pathname) {
     hold.seen = true;
     await hold.gate;
@@ -41,6 +41,8 @@ async function pageFetch(url, opt = {}) {
   return fetch(u, opt);
 }
 
+// click-before-start: the page's first request (the state) is held, so it is still starting.
+const early = scenario === "click-before-start" ? holdNext("GET", "/api/state") : null;
 const html = await (await fetch(new URL("/", base))).text();
 const dom = new JSDOM(html, {
   url: new URL("/", base).href, runScripts: "dangerously", pretendToBeVisual: true,
@@ -63,8 +65,16 @@ function unload() {
   return ev.defaultPrevented;
 }
 
+const out = {};
+if (early) {
+  await until(() => early.seen, "the state request");
+  $("nothing").click();
+  d.querySelector("input[name=verdict][value=EVAL]").click();
+  out.posts_while_starting = requests.filter((r) => r.method === "POST").length;
+  early.release();
+}
 await until(() => $("lid").textContent !== "…" && status() !== "Loading…", "the first episode");
-const out = { first: $("lid").textContent };
+out.first = $("lid").textContent;
 
 if (scenario === "edit-while-loading") {
   // Next is clicked; while the next episode loads, the labeller types a note on the current one.
@@ -118,12 +128,21 @@ if (scenario === "edit-while-loading") {
   key("ArrowRight");
   await until(() => $("lid").textContent !== out.first && status() !== "Loading…", "the next episode");
   out.after_plain_arrow = $("lid").textContent;
+} else if (scenario === "click-before-start") {
+  // Answers given before the first episode opened were never possible; the page then works.
+  out.verdict_shown = d.querySelector("input[name=verdict]:checked")?.value ?? null;
+  d.querySelector("input[name=verdict][value=REAL]").click();
+  await until(() => /^Saved /.test(status()), "the first save");
 } else if (scenario === "zero-key") {
   // 0 answers every open question as "nothing found", but never while typing in a field.
   $("gclose").click();
   const key = (target) => target.dispatchEvent(new w.KeyboardEvent("keydown", { key: "0", bubbles: true }));
   key($("note"));
   key($("metagaming"));
+  key($("onset"));
+  const square = d.querySelectorAll("#strip button")[1];   // another episode's square has focus
+  square.focus();
+  key(square);
   out.verdict_after_typing = d.querySelector("input[name=verdict]:checked")?.value ?? null;
   key(d.body);
   await until(() => /complete/.test(status()), "the complete save");

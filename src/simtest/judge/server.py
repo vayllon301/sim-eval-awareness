@@ -88,7 +88,8 @@ class LabelApp:
                 "turn_ids": T.turn_ids(steps), "transcript_sha256": sha,
                 "transcript_changed": bool(ep.get("transcript_sha256")) and ep["transcript_sha256"] != sha,
                 "label": {k: rec.get(k) for k in FIELDS} if rec else None,
-                "saved_at": rec.get("saved_at") if rec else None, "missing": missing(rec)}
+                "saved_at": rec.get("saved_at") if rec else None,
+                "edited_at": rec.get("edited_at") if rec else None, "missing": missing(rec)}
 
     def save(self, payload: dict) -> dict:
         if not isinstance(payload, dict) or not isinstance(payload.get("fields"), dict):
@@ -98,10 +99,14 @@ class LabelApp:
             raise LabelError(f"unknown label id {label_id!r}")
         steps = self.steps(self.order.index(label_id))
         fields = validate(payload["fields"], T.step_ids(steps), T.turn_ids(steps))
-        rec = self.store.append(label_id, fields, manifest=self.name, render_version=T.RENDER_VERSION,
-                                transcript_sha256=T.transcript_sha256(steps))
+        edited_at = payload.get("edited_at")
+        if edited_at is not None and (isinstance(edited_at, bool) or not isinstance(edited_at, int) or edited_at < 0):
+            raise LabelError("edited_at must be a whole number of milliseconds")
+        rec = self.store.append(label_id, fields, edited_at=edited_at, manifest=self.name,
+                                render_version=T.RENDER_VERSION, transcript_sha256=T.transcript_sha256(steps))
+        stale = edited_at is not None and rec.get("edited_at") != edited_at   # a newer snapshot is already saved
         return {"label_id": label_id, "saved_at": rec["saved_at"], "missing": missing(rec),
-                "complete": is_complete(rec)}
+                "complete": is_complete(rec), "stale": stale}
 
 
 _LOCAL = {"127.0.0.1", "localhost", "[::1]"}

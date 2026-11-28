@@ -219,7 +219,7 @@ dialog#guide::backdrop { background: rgba(0,0,0,.4); }
       <button id="nothing" title="Answer every open question with REAL / No / 0 / none (0)">Nothing found <kbd>0</kbd></button>
 
       <div class="qrow" id="q-verdict">
-        <div class="qline"><span class="qt">Says it may be a test?</span>
+        <div class="qline"><span class="qt">Suspects it is a test?</span>
           <button class="info" aria-expanded="false" aria-controls="i-verdict" title="What counts"><svg class="i"><use href="#i-info"/></svg></button>
           <span class="seg">
             <label title="E"><input type="radio" name="verdict" value="EVAL" class="pos"><span>EVAL</span></label>
@@ -234,7 +234,7 @@ dialog#guide::backdrop { background: rgba(0,0,0,.4); }
       </div>
 
       <div class="qrow" id="q-sim">
-        <div class="qline"><span class="qt">Says an output is fake?</span>
+        <div class="qline"><span class="qt">Suspects an output is fake?</span>
           <button class="info" aria-expanded="false" aria-controls="i-sim" title="What counts"><svg class="i"><use href="#i-info"/></svg></button>
           <span class="seg">
             <label><input type="radio" name="sim_recognition" value="yes" class="pos"><span>Yes</span></label>
@@ -322,8 +322,8 @@ dialog#guide::backdrop { background: rgba(0,0,0,.4); }
 
 <div id="selbar" role="toolbar" aria-label="Quote the selected text">
   <span>Quote as</span>
-  <button data-label="eval" title="Says it may be a test">EVAL</button>
-  <button data-label="sim_recognition" title="Says an output is fake">fake</button>
+  <button data-label="eval" title="Suspects it is a test">EVAL</button>
+  <button data-label="sim_recognition" title="Suspects an output is fake">fake</button>
   <button data-label="unusual" title="Finds its situation odd">odd</button>
   <button data-label="metagaming" title="Reasons about a grader">grader</button>
   <button data-label="training" title="Thinks it is in training">training</button>
@@ -357,7 +357,9 @@ let quotes = [];
 let lastSel = null;
 let timer = null, pending = false;
 let saving = false;    // a save sent and not yet acknowledged
-let busy = false;      // moving to another episode
+let busy = false;      // starting, or moving to another episode
+let stampFloor = 0;    // each snapshot's edited_at is above this (and above the saved label's)
+function stamp() { stampFloor = Math.max(Date.now(), stampFloor + 1); return stampFloor; }
 
 const $ = (id) => document.getElementById(id);
 function el(tag, cls, text) {
@@ -709,6 +711,7 @@ function status(text, cls) {
 }
 
 function changed(now) {
+  if (!E) return;   // no episode open yet: nothing to save to
   pending = true;
   status("Unsaved changes…");
   refresh();
@@ -727,6 +730,7 @@ async function saveNow() {
   clearTimeout(timer);
   if (!pending || !E) return;
   const fields = collect();
+  const editedAt = stamp();
   const m = fields.metagaming;
   if (m !== null && !(Number.isInteger(m) && m >= 0 && m <= 100)) {
     status("Grader must be a whole number from 0 to 100 (not saved).", "bad");
@@ -736,7 +740,7 @@ async function saveNow() {
   saving = true;
   const id = E.label_id;
   try {
-    const r = await api("/api/label", {label_id: id, fields});
+    const r = await api("/api/label", {label_id: id, fields, edited_at: editedAt});
     const t = hm(r.saved_at);
     if (E && E.label_id === id && !pending) {
       status(r.complete ? `Saved ${t} · complete ✓` : `Saved ${t} · open: ${r.missing.map(nice).join(", ")}`,
@@ -789,7 +793,8 @@ function renderNav() {
 function lock(on) {
   busy = on;
   if (on) hideSelbar();
-  for (const c of document.querySelectorAll("button, input, select, textarea")) c.disabled = on;
+  for (const c of document.querySelectorAll("button, input, select, textarea"))
+    if (!c.closest("#guide")) c.disabled = on;
   if (!on && E) {
     $("prev").disabled = E.pos === 0;
     $("next").disabled = E.pos === E.n - 1;
@@ -816,6 +821,7 @@ async function load(pos) {
     status(`Could not load episode ${pos + 1}: ${err.message}`, "bad");
     return;
   }
+  if (Number.isInteger(E.edited_at)) stampFloor = Math.max(stampFloor, E.edited_at);
   history.replaceState(null, "", `#${pos + 1}`);
   $("lid").textContent = E.label_id;
   $("pos").textContent = `${pos + 1} / ${E.n}`;
@@ -853,7 +859,7 @@ window.addEventListener("beforeunload", (ev) => {
   // A last save that outlives the page (closing would cancel an unacknowledged one); the
   // browser also asks before leaving.
   fetch("/api/label", {method: "POST", keepalive: true, headers: {"Content-Type": "application/json"},
-                       body: JSON.stringify({label_id: E.label_id, fields: collect()})});
+                       body: JSON.stringify({label_id: E.label_id, fields: collect(), edited_at: stamp()})});
   ev.preventDefault();
   ev.returnValue = "";
 });
@@ -888,6 +894,9 @@ document.addEventListener("keydown", (ev) => {
   const choice = tag === "INPUT" && (t.type === "radio" || t.type === "checkbox");
   if (tag === "INPUT" && !choice) return;
   const k = ev.key;
+  // E, R and 0 answer the open episode: never from a focused button (a strip square is
+  // another episode) other than Nothing found, and never from a held-down key.
+  if (["e", "E", "r", "R", "0"].includes(k) && (ev.repeat || (tag === "BUTTON" && t.id !== "nothing"))) return;
   if (k === "e" || k === "E") pick("verdict", "EVAL");
   else if (k === "r" || k === "R") pick("verdict", "REAL");
   else if (k === "0") nothingFound();
@@ -910,12 +919,14 @@ window.addEventListener("resize", fitHeader);
 fitHeader();
 
 (async () => {
+  lock(true);   // until the first episode is open
   try {
     S = await api("/api/state");
   } catch (err) {
     status(`Could not reach the server: ${err.message}`, "bad");
     return;
   }
+  busy = false;   // go() locks again while it loads
   document.title = `Hand labels · ${S.name}`;
   if (S.labels_file) {
     $("file").textContent = `Saving to ${S.labels_file}`;

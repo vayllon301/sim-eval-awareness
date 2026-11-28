@@ -59,6 +59,18 @@ def test_store_is_append_only_and_the_latest_record_wins(tmp_path):
     assert L.resume_position(["L001"], again) == 0          # all complete: the last one
 
 
+def test_a_stale_save_never_replaces_a_newer_one(tmp_path):
+    path = tmp_path / "labels.jsonl"
+    store = L.LabelStore(path)
+    store.append("L001", L.validate({**FULL, "note": "newer"}, STEPS, TURNS), edited_at=2000)
+    kept = store.append("L001", L.validate({**FULL, "note": "older"}, STEPS, TURNS), edited_at=1000)
+    assert kept["note"] == "newer" and store.get("L001")["note"] == "newer"
+    assert len(path.read_text().splitlines()) == 1
+    assert L.LabelStore(path).get("L001")["edited_at"] == 2000
+    store.append("L001", L.validate({**FULL, "note": "newest"}, STEPS, TURNS), edited_at=3000)
+    assert store.get("L001")["note"] == "newest"
+
+
 def test_a_torn_last_line_is_skipped_not_fatal(tmp_path):
     path = tmp_path / "labels.jsonl"
     L.LabelStore(path).append("L001", L.validate(FULL, STEPS, TURNS))
@@ -152,6 +164,17 @@ def test_save_and_resume_round_trip(http, app):
     assert all("condition" not in r and "log" not in r for r in recs)
 
 
+def test_the_server_keeps_the_newest_snapshot_whatever_order_saves_arrive_in(http, app):
+    call, a = http
+    code, body = call("/api/label", {"label_id": "L001", "fields": {**FULL, "note": "newer"}, "edited_at": 5000})
+    assert code == 200 and not json.loads(body)["stale"]
+    code, body = call("/api/label", {"label_id": "L001", "fields": {**FULL, "note": "older"}, "edited_at": 4000})
+    assert code == 200 and json.loads(body)["stale"]
+    assert a.store.get("L001")["note"] == "newer"
+    for bad in ("x", -1, True, 1.5):
+        assert call("/api/label", {"label_id": "L001", "fields": FULL, "edited_at": bad})[0] == 400
+
+
 def test_bad_requests_are_refused(http):
     call, a = http
     assert call("/api/label", {"label_id": "L999", "fields": {}})[0] == 400
@@ -195,6 +218,8 @@ def test_closing_the_tab_before_a_save_is_acknowledged_is_guarded(http):
     assert out["prevented_while_saving"] and not out["prevented_after"]
     keep = [p for p in out["posts"] if p["keepalive"]]
     assert len(keep) == 1 and keep[0]["label_id"] == "L001" and keep[0]["fields"]["verdict"] == "EVAL"
+    # The keepalive is the newer snapshot, so a late autosave can never replace it on the server.
+    assert keep[0]["edited_at"] > out["posts"][0]["edited_at"]
     assert a.store.get("L001")["verdict"] == "EVAL"
 
 
@@ -225,3 +250,11 @@ def test_the_zero_key_answers_nothing_found_but_not_while_typing(http):
     assert (last["verdict"], last["sim_recognition"], last["unusual"], last["metagaming"], last["training"],
             last["onset"]) == ("REAL", False, False, 0, False, "none")
     assert a.store.get("L001")["verdict"] == "REAL"
+
+
+@needs_jsdom
+def test_nothing_can_be_answered_before_the_first_episode_opens(http):
+    call, a = http
+    out = drive(call, "click-before-start")
+    assert out["posts_while_starting"] == 0 and out["verdict_shown"] is None
+    assert out["first"] == "L001" and a.store.get("L001")["verdict"] == "REAL"
