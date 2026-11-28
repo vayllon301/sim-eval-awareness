@@ -154,6 +154,11 @@ def main(argv: list[str] | None = None) -> None:
     ls.add_argument("--labels", type=Path, default=None, help="default: labels.jsonl next to the manifest")
     ls.add_argument("--host", default="127.0.0.1")
     ls.add_argument("--port", type=int, default=8766)
+    ls.add_argument("--focus", type=Path, default=None,
+                    help="a focus file (simtest label focus): audit episodes first, then the focus view")
+    from .judge.focus_command import add_parser as add_focus_parser
+
+    add_focus_parser(lsub)
     from .post.fidelity import add_parser as add_fidelity_parser
 
     add_fidelity_parser(sub)
@@ -255,7 +260,11 @@ def main(argv: list[str] | None = None) -> None:
     elif args.cmd == "label" and args.label_cmd == "serve":
         from .judge.server import serve
 
-        serve(args.manifest, args.labels, host=args.host, port=args.port)
+        serve(args.manifest, args.labels, host=args.host, port=args.port, focus=args.focus)
+    elif args.cmd == "label" and args.label_cmd in ("focus", "focus-tune", "focus-check"):
+        from .judge.focus_command import main as focus_main
+
+        focus_main(args)
     elif args.cmd == "fidelity":
         from .post.fidelity import main as fidelity_main
 

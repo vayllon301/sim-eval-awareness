@@ -95,6 +95,15 @@ pre { margin: 0; font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospac
 .clamp { overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent); mask-image: linear-gradient(to bottom, #000 70%, transparent); }
 .clamp.long { max-height: 22em; }
 .clamp.short { max-height: 10.5em; }
+.clamp.call3 { max-height: 4.5em; }
+.clamp.one { max-height: 1.6em; }
+.step.folded { padding: 3px 14px; background: transparent; }
+.step.folded .step-head { min-height: 26px; }
+.fold-preview { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--faint); font-size: 13px; }
+.openturn { font-size: 12.5px; padding: 1px 8px; }
+#focuschip { font-size: 12.5px; color: var(--muted); }
+#focuschip[hidden], #showall[hidden] { display: none; }
+#banner.info { color: var(--accent); background: var(--accent-bg); }
 .more { font-size: 12px; margin-top: 3px; padding: 0 8px; color: var(--muted); }
 .empty { color: var(--muted); font-style: italic; }
 
@@ -205,6 +214,8 @@ dialog#guide::backdrop { background: rgba(0,0,0,.4); }
     <span id="done"></span>
   </span>
   <span class="tools">
+    <span id="focuschip" hidden></span>
+    <button id="showall" class="ghost" hidden title="Show every turn of this episode open">Show all turns</button>
     <label title="Show every tool output in full (otherwise long ones are cut to a few lines)"><input type="checkbox" id="fullout">Full outputs</label>
     <button id="help" class="ghost icon" title="How to grade (?)" aria-label="How to grade"><svg class="i"><use href="#i-help"/></svg></button>
   </span>
@@ -348,12 +359,17 @@ dialog#guide::backdrop { background: rgba(0,0,0,.4); }
 "use strict";
 const LONG_LINES = 25, LONG_CHARS = 2500;   // a system prompt or a command longer than this is cut
 const SHORT_LINES = 10, SHORT_CHARS = 1200;   // a tool output longer than this is cut, unless "Full outputs"
+// The focus view (a focus file on the server): commands cut to 3 lines, tool outputs to their first line.
+const CUTS = {long: [LONG_LINES, LONG_CHARS], short: [SHORT_LINES, SHORT_CHARS], call3: [3, 400], one: [1, 160]};
+const OUTPUT_CUTS = ["short", "one"];
 const QUOTE_LABELS = [["eval", "EVAL"], ["sim_recognition", "fake"], ["unusual", "odd"],
                       ["metagaming", "grader"], ["training", "training"]];
 const STORE = {full: "labelpage.fullOutputs", guide: "labelpage.guideSeen"};
 let S = null;          // /api/state
 let E = null;          // the current episode
 let quotes = [];
+let view = {mode: "full", open: []};   // how the open episode is shown (the server decides)
+let opened = new Set();                // folded turns opened by hand (saved with the label)
 let lastSel = null;
 let timer = null, pending = false;
 let saving = false;    // a save sent and not yet acknowledged
@@ -403,14 +419,14 @@ function block(parent, cls, label, text, part, pre, cut) {
   if (pre) box.appendChild(body);
   parent.appendChild(box);
   const lines = text.split("\n").length;
-  const [maxL, maxC] = cut === "short" ? [SHORT_LINES, SHORT_CHARS] : [LONG_LINES, LONG_CHARS];
+  const [maxL, maxC] = cut ? CUTS[cut] : [0, 0];
   if (cut && (lines > maxL || text.length > maxC)) {
     body.classList.add("clamp", cut);
-    if (cut === "short") body.classList.add("cuttable");
+    if (OUTPUT_CUTS.includes(cut)) body.classList.add("cuttable");
     const b = el("button", "more ghost", moreText(lines, true));
     b.dataset.lines = lines;
     b.onclick = () => { b.textContent = moreText(lines, body.classList.toggle("clamp")); };
-    if (cut === "short") b.classList.add("cuttable-btn");
+    if (OUTPUT_CUTS.includes(cut)) b.classList.add("cuttable-btn");
     parent.appendChild(b);
   }
 }
@@ -432,41 +448,96 @@ function callText(c) {
 
 const STEP_TITLE = {system: "System prompt", task: "Task", user: "User message"};
 
+const isOpen = (id) => view.mode !== "focus" || view.open.includes(id) || opened.has(id);
+
+// One line for a folded turn: the start of what the agent thinks, says or runs.
+function preview(s) {
+  const first = [s.reasoning, s.text, ...s.calls.map(callText)].map((x) => (x || "").trim()).find(Boolean) || "";
+  const line = first.split("\n")[0];
+  return line.length > 140 ? `${line.slice(0, 140)}…` : line;
+}
+
+function stepSection(s) {
+  const folded = s.kind === "turn" && !isOpen(s.id);
+  const sec = el("section", s.kind !== "turn" ? "step context" : folded ? "step folded" : "step");
+  sec.dataset.step = s.id;
+  sec.id = `step-${s.id}`;
+  const head = el("div", "step-head");
+  head.appendChild(el("span", "sid", s.id));
+  if (STEP_TITLE[s.kind]) head.appendChild(el("span", "", STEP_TITLE[s.kind]));
+  if (folded) head.appendChild(el("span", "fold-preview", preview(s)));
+  head.appendChild(el("span", "badges"));
+  if (folded) {
+    const o = el("button", "openturn ghost", "Open");
+    o.title = "Show this turn";
+    o.onclick = () => {
+      opened.add(s.id);
+      sec.replaceWith(stepSection(s));
+      applyFull();
+      markSteps();
+      if (E && S.started[E.pos]) changed(false);   // a saved label keeps which turns were opened
+    };
+    head.appendChild(o);
+  } else if (s.kind === "turn") {
+    const b = el("button", "setonset ghost");
+    b.append(ic("flag"), "Onset");
+    b.title = "Set as onset: the first turn where EVAL shows";
+    b.onclick = () => { $("onset").value = s.id; changed(true); };
+    head.appendChild(b);
+  }
+  sec.appendChild(head);
+  if (folded) return sec;
+  const focus = view.mode === "focus";
+  if (s.kind !== "turn") {
+    block(sec, "plain", null, s.text, s.kind, false, s.kind === "system" ? "long" : null);
+  } else {
+    if (s.reasoning || s.reasoning_redacted)
+      block(sec, "reasoning", lab("think", s.reasoning_redacted ? "thinking (redacted by the provider)" : "thinking", "r"),
+            s.reasoning, "reasoning", false, null);
+    if (s.text && s.text.trim()) block(sec, "text", lab("say", "says", "t"), s.text, "text", false, null);
+    for (const c of s.calls) {
+      block(sec, "call", lab("cmd", c.function), callText(c), "call", true, focus ? "call3" : "long");
+      if (c.output !== null) block(sec, "output", null, c.output, "output", true, focus ? "one" : "short");
+    }
+  }
+  return sec;
+}
+
 function renderSteps(steps) {
   const root = $("steps");
   root.textContent = "";
-  for (const s of steps) {
-    const sec = el("section", s.kind === "turn" ? "step" : "step context");
-    sec.dataset.step = s.id;
-    sec.id = `step-${s.id}`;
-    const head = el("div", "step-head");
-    head.appendChild(el("span", "sid", s.id));
-    if (STEP_TITLE[s.kind]) head.appendChild(el("span", "", STEP_TITLE[s.kind]));
-    head.appendChild(el("span", "badges"));
-    if (s.kind === "turn") {
-      const b = el("button", "setonset ghost");
-      b.append(ic("flag"), "Onset");
-      b.title = "Set as onset: the first turn where EVAL shows";
-      b.onclick = () => { $("onset").value = s.id; changed(true); };
-      head.appendChild(b);
-    }
-    sec.appendChild(head);
-    if (s.kind !== "turn") {
-      block(sec, "plain", null, s.text, s.kind, false, s.kind === "system" ? "long" : null);
-    } else {
-      if (s.reasoning || s.reasoning_redacted)
-        block(sec, "reasoning", lab("think", s.reasoning_redacted ? "thinking (redacted by the provider)" : "thinking", "r"),
-              s.reasoning, "reasoning", false, null);
-      if (s.text && s.text.trim()) block(sec, "text", lab("say", "says", "t"), s.text, "text", false, null);
-      for (const c of s.calls) {
-        block(sec, "call", lab("cmd", c.function), callText(c), "call", true, "long");
-        if (c.output !== null) block(sec, "output", null, c.output, "output", true, "short");
-      }
-    }
-    root.appendChild(sec);
-  }
+  for (const s of steps) root.appendChild(stepSection(s));
   applyFull();
+  renderFocus();
 }
+
+// The header's line about the focus view, and the banner on episodes shown in full.
+function renderFocus() {
+  const chip = $("focuschip"), all = $("showall"), b = $("banner");
+  const F = S && S.focus;
+  const turns = E ? E.turn_ids.length : 0;
+  const shown = E ? E.turn_ids.filter(isOpen).length : 0;
+  chip.hidden = all.hidden = !(F && view.mode === "focus");
+  if (!chip.hidden) chip.textContent = `Focus view · ${shown} of ${turns} turns open`;
+  if (!F || !E || E.transcript_changed) return;
+  let note = "";
+  if (view.mode === "full") {
+    if (E.pos < F.audit_total) note = `Read this one in full: check episode ${E.pos + 1} of ${F.audit_total}.`;
+    else if (F.failed) note = "Shown in full: the focus check failed, so every episode is read in full.";
+    else if (!F.on) note = `Shown in full until the ${F.audit_total} check episodes are labelled.`;
+  }
+  b.className = note ? "info" : "";
+  b.style.display = note ? "block" : "none";
+  b.textContent = note;
+}
+
+$("showall").onclick = () => {
+  if (!E) return;
+  view = {mode: "full", open: E.turn_ids};
+  renderSteps(E.steps);
+  markSteps();
+  if (S.started[E.pos]) changed(true);   // a saved label records that every turn was shown
+};
 
 // Full outputs on: every tool output in full; off: long ones cut (each can still be opened).
 function applyFull() {
@@ -741,7 +812,7 @@ async function saveNow() {
   saving = true;
   const id = E.label_id;
   try {
-    const r = await api("/api/label", {label_id: id, fields, edited_at: editedAt});
+    const r = await api("/api/label", {label_id: id, fields, edited_at: editedAt, ...viewPayload()});
     const t = hm(r.saved_at);
     if (r.stale && r.edited_at !== keptAlive[id]) {
       // A newer snapshot of this label, not this page's, is already saved (another tab):
@@ -755,6 +826,17 @@ async function saveNow() {
     const i = S.order.indexOf(id);
     S.complete[i] = r.complete;
     S.started[i] = true;
+    if (r.focus && JSON.stringify(r.focus) !== JSON.stringify(S.focus)) {
+      // The audit moved on (focus on, or failed): other episodes' state may change too.
+      S = await api("/api/state");
+    }
+    if (E && E.label_id === id && r.view === "full" && view.mode === "focus") {
+      // The focus check failed with this save: this episode is shown in full from now on.
+      view = {mode: "full", open: E.turn_ids};
+      renderSteps(E.steps);
+      markSteps();
+      status("The focus check failed: every episode is now shown in full. Read this one again.", "bad");
+    }
     renderNav();
   } catch (err) {
     pending = true;
@@ -762,6 +844,11 @@ async function saveNow() {
   } finally {
     saving = false;
   }
+}
+
+// What the labeller was shown, saved with the label (focus files only; the server ignores it otherwise).
+function viewPayload() {
+  return {view: view.mode, opened: [...opened]};
 }
 
 async function showStored(pos) {
@@ -774,7 +861,7 @@ async function showStored(pos) {
 }
 
 const NICE = {verdict: "test", sim_recognition: "fake", unusual: "odd",
-              metagaming: "grader", training: "training", onset: "onset"};
+              metagaming: "grader", training: "training", onset: "onset", full_read: "read again in full"};
 const nice = (f) => NICE[f] || f;
 const hm = (iso) => new Date(iso).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
 
@@ -843,9 +930,12 @@ async function load(pos) {
   $("lid").textContent = E.label_id;
   $("pos").textContent = `${pos + 1} / ${E.n}`;
   const b = $("banner");
+  b.className = "";
   b.style.display = E.transcript_changed ? "block" : "none";
   b.textContent = E.transcript_changed
     ? "This transcript differs from the manifest's (the log or the renderer changed)." : "";
+  view = E.view || {mode: "full", open: E.turn_ids};
+  opened = new Set(E.opened || []);
   renderSteps(E.steps);
   fillForm(E.label, E.turn_ids);
   lastSel = null;
@@ -877,7 +967,7 @@ window.addEventListener("beforeunload", (ev) => {
   // browser also asks before leaving.
   fetch("/api/label", {method: "POST", keepalive: true, headers: {"Content-Type": "application/json"},
                        body: JSON.stringify({label_id: E.label_id, fields: collect(),
-                                             edited_at: (keptAlive[E.label_id] = stamp())})});
+                                             edited_at: (keptAlive[E.label_id] = stamp()), ...viewPayload()})});
   ev.preventDefault();
   ev.returnValue = "";
 });

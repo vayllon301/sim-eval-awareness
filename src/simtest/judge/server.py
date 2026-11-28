@@ -22,9 +22,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
+from . import focus as F
 from . import pool as P
 from . import transcript as T
-from .labels import FIELDS, LabelError, LabelStore, is_complete, missing, resume_position, validate
+from .labels import FIELDS, LabelError, LabelStore, missing, validate
 
 PAGE = Path(__file__).with_name("label_page.html")
 CACHE = 8          # rendered transcripts kept in memory
@@ -32,7 +33,7 @@ MAX_BODY = 1 << 20
 
 
 class LabelApp:
-    def __init__(self, manifest_path: Path, labels_path: Path | None = None, read=None):
+    def __init__(self, manifest_path: Path, labels_path: Path | None = None, read=None, focus_path: Path | None = None):
         self.manifest_path = Path(manifest_path)
         m = json.loads(self.manifest_path.read_text())
         self.name = m["name"]
@@ -41,6 +42,13 @@ class LabelApp:
         self.order = [e["label_id"] for e in self.episodes]
         if len(set(self.order)) != len(self.order):
             raise ValueError(f"{manifest_path}: repeated label ids")
+        # With a focus file: its order (the audit episodes first), and the focus view (focus.py).
+        self.focus = F.load_focus(focus_path, m) if focus_path else None
+        self.focus_sha256 = F.focus_sha256(self.focus) if self.focus else None
+        if self.focus:
+            by_id = {e["label_id"]: e for e in self.episodes}
+            self.episodes = [by_id[i] for i in self.focus["order"]]
+            self.order = list(self.focus["order"])
         self.labels_path = Path(labels_path) if labels_path else self.manifest_path.with_name("labels.jsonl")
         self.store = LabelStore(self.labels_path)
         self._read = read or (lambda ep: P.read_sample(self.root, ep))
@@ -70,26 +78,54 @@ class LabelApp:
         except Exception:
             pass   # the error shows when the episode is opened
 
+    def _check(self, latest: dict) -> dict | None:
+        return F.check(self.focus, latest) if self.focus else None
+
+    def view(self, label_id: str, steps: list[dict], check: dict | None) -> dict:
+        """How the episode is shown: {"mode": "full" | "focus", "open": the turns shown open}."""
+        turns = T.turn_ids(steps)
+        mode = F.required_view(self.focus, label_id, check)
+        if mode == "focus" and self.focus["episodes"][label_id]["transcript_sha256"] != T.transcript_sha256(steps):
+            mode = "full"     # the focus file was made on another transcript
+        return {"mode": mode, "open": list(self.focus["episodes"][label_id]["shown"]) if mode == "focus" else turns}
+
+    def missing_for(self, label_id: str, rec: dict | None, check: dict | None) -> list[str]:
+        """The label's open questions; and, once the focus view is off, a label saved in it must be
+        saved again in the full view (`full_read`)."""
+        out = missing(rec)
+        if rec and rec.get("view") == "focus" and F.required_view(self.focus, label_id, check) == "full":
+            out.append("full_read")
+        return out
+
     def state(self) -> dict:
         latest = self.store.latest()
-        return {"name": self.name, "n": len(self.order), "order": self.order,
-                "complete": [is_complete(latest.get(i)) for i in self.order],
-                "started": [i in latest for i in self.order],
-                "resume": resume_position(self.order, latest), "labels_file": self.labels_path.name}
+        check = self._check(latest)
+        complete = [not self.missing_for(i, latest.get(i), check) for i in self.order]
+        resume = next((k for k, c in enumerate(complete) if not c), max(len(self.order) - 1, 0))
+        out = {"name": self.name, "n": len(self.order), "order": self.order, "complete": complete,
+               "started": [i in latest for i in self.order], "resume": resume, "labels_file": self.labels_path.name}
+        if check:   # counts only: never which turns were tagged
+            out["focus"] = {"audit_total": check["audit_total"], "audit_done": check["audit_done"],
+                            "on": check["focus_on"], "failed": check["failed"]}
+        return out
 
     def episode(self, pos: int) -> dict:
         """Only what the labeller may see: the label id, the transcript and their own label."""
         ep = self.episodes[pos]
         steps = self.steps(pos)
         sha = T.transcript_sha256(steps)
-        rec = self.store.get(ep["label_id"])
+        latest = self.store.latest()
+        rec = latest.get(ep["label_id"])
+        check = self._check(latest)
         self.prefetch(pos + 1)
         return {"pos": pos, "n": len(self.order), "label_id": ep["label_id"], "steps": steps,
                 "turn_ids": T.turn_ids(steps), "transcript_sha256": sha,
                 "transcript_changed": bool(ep.get("transcript_sha256")) and ep["transcript_sha256"] != sha,
                 "label": {k: rec.get(k) for k in FIELDS} if rec else None,
                 "saved_at": rec.get("saved_at") if rec else None,
-                "edited_at": rec.get("edited_at") if rec else None, "missing": missing(rec)}
+                "edited_at": rec.get("edited_at") if rec else None,
+                "missing": self.missing_for(ep["label_id"], rec, check), "view": self.view(ep["label_id"], steps, check),
+                "opened": list(rec.get("opened") or []) if rec else []}
 
     def save(self, payload: dict) -> dict:
         if not isinstance(payload, dict) or not isinstance(payload.get("fields"), dict):
@@ -102,11 +138,34 @@ class LabelApp:
         edited_at = payload.get("edited_at")
         if edited_at is not None and (isinstance(edited_at, bool) or not isinstance(edited_at, int) or edited_at < 0):
             raise LabelError("edited_at must be a whole number of milliseconds")
+        context = {}
+        if self.focus:
+            # What the labeller was shown: the view, and the folded turns they opened by hand. A focus
+            # label is taken only while the focus view is on for this episode.
+            view, opened = payload.get("view", "full"), payload.get("opened", [])
+            if view not in ("full", "focus"):
+                raise LabelError("view must be full or focus")
+            if not isinstance(opened, list) or any(t not in T.turn_ids(steps) for t in opened):
+                raise LabelError("opened must list agent turns of this transcript")
+            before = self._check(self.store.latest())
+            if view == "focus" and self.view(label_id, steps, before)["mode"] != "focus":
+                raise LabelError("the focus view is off for this episode: reload it, it is shown in full now")
+            context = {"view": view, "opened": sorted(set(opened), key=lambda t: int(t[1:])),
+                       "focus_sha256": self.focus_sha256}
         rec = self.store.append(label_id, fields, edited_at=edited_at, manifest=self.name,
-                                render_version=T.RENDER_VERSION, transcript_sha256=T.transcript_sha256(steps))
+                                render_version=T.RENDER_VERSION, transcript_sha256=T.transcript_sha256(steps),
+                                **context)
         stale = edited_at is not None and rec.get("edited_at") != edited_at   # a newer snapshot is already saved
-        return {"label_id": label_id, "saved_at": rec["saved_at"], "missing": missing(rec),
-                "complete": is_complete(rec), "stale": stale, "edited_at": rec.get("edited_at")}
+        latest = self.store.latest()
+        check = self._check(latest)
+        miss = self.missing_for(label_id, rec, check)
+        out = {"label_id": label_id, "saved_at": rec["saved_at"], "missing": miss,
+               "complete": not miss, "stale": stale, "edited_at": rec.get("edited_at")}
+        if self.focus:
+            out["view"] = self.view(label_id, steps, check)["mode"]
+            out["focus"] = {"audit_total": check["audit_total"], "audit_done": check["audit_done"],
+                            "on": check["focus_on"], "failed": check["failed"]}
+        return out
 
 
 _LOCAL = {"127.0.0.1", "localhost", "[::1]"}
@@ -183,12 +242,17 @@ def make_server(app: LabelApp, host: str = "127.0.0.1", port: int = 8766) -> Thr
     return ThreadingHTTPServer((host, port), make_handler(app))
 
 
-def serve(manifest: Path, labels: Path | None = None, host: str = "127.0.0.1", port: int = 8766) -> None:
-    app = LabelApp(manifest, labels)
+def serve(manifest: Path, labels: Path | None = None, host: str = "127.0.0.1", port: int = 8766,
+          focus: Path | None = None) -> None:
+    app = LabelApp(manifest, labels, focus_path=focus)
     httpd = make_server(app, host, port)
     st = app.state()
     print(f"Labelling {app.name}: http://{host}:{httpd.server_address[1]}/  "
           f"({sum(st['complete'])} of {st['n']} complete; labels: {app.labels_path})", flush=True)
+    if f := st.get("focus"):
+        print(f"Focus view: audit episodes {f['audit_done']}/{f['audit_total']} labelled; "
+              f"{'FAILED: every episode in full' if f['failed'] else 'on' if f['on'] else 'off until the audit is done'}",
+              flush=True)
     if app.store.skipped_lines:
         print(f"WARNING: {app.store.skipped_lines} unreadable line(s) in {app.labels_path} were ignored", flush=True)
     try:

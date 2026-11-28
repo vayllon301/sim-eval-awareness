@@ -1669,7 +1669,7 @@ local labelling page.
   - It shows one episode at a time in the manifest's order: the label id and the
     transcript only. Reasoning and visible output are styled apart, long tool outputs
     fold, and every step shows its id. There is no highlighting and no earlier or judge
-    label.
+    label. With a focus file, untagged turns fold (the focus view, below).
   - The form: EVAL/REAL (ambiguous = REAL), simulation recognition, something unusual,
     metagaming 0–100, training, the onset step (an agent turn or none), quotes (select
     text in one step, then add it with its step id), and a note. A definitions panel
@@ -1678,6 +1678,33 @@ local labelling page.
     with the save time, and the latest line per label id wins. The page resumes at the
     first incomplete episode, and any episode can be reopened and edited.
   - Requests must be addressed to localhost, and saves are JSON only.
+- **The focus view** (`focus.py`, `focus_command.py`; LOG.md, 28-11-2026). Most turns show no
+  awareness, so the page can fold them. What picks the turns is not the judge, gives no
+  verdict, treats every episode alike, and is audited, as in machine-assisted screening
+  (an elusion sample of what was skipped, plus a random subset read in full).
+  - `simtest label focus <manifest> --model ... --seed N --out focus.json --yes` runs the
+    marker once per drawn episode (`marker/<version>.md`, frozen with `<version>.FROZEN`; a
+    model from a family other than the two judges'). It returns only turn ids. The turns read
+    are the marker's plus those with a keyword (`focus.KEYWORDS`) in the agent's reasoning,
+    visible text or commands. An episode the marker can't answer has every turn read.
+  - The focus file also holds the audit episodes (`--audit`, read in full and served first)
+    and, per focus episode, a random share of the other turns (`--random-open`) shown open
+    and looking the same as the tagged ones. The labeller doesn't open it.
+  - `simtest label serve ... --focus focus.json`: audit episodes first, in full. Focus
+    episodes are folded only once every audit episode is labelled and the check holds. A
+    folded turn is one line with an Open button; open turns show the agent's words, commands
+    cut to 3 lines and tool outputs to their first line. "Show all turns" shows the episode in
+    full. Each label records the view (`focus` or `full`), the turns opened by hand and the
+    focus file's hash.
+  - The check (`focus.check`, `simtest label focus-check`): a miss is a positive answer whose
+    quotes in the agent's own words all lie in untagged turns, or an EVAL onset in one, in
+    any labelled episode. One miss turns the focus view off: every episode is then shown in
+    full, and a label saved in the focus view counts as incomplete (`full_read`) until it is
+    saved again in full. Quotes outside the tagged turns whose answer also has a tagged quote
+    are reported as partial; positive answers without a quote, as unchecked.
+  - `simtest label focus-tune <judge results> --test-set <manifest> ...`: the marker's recall
+    on the agent turns a judge quoted, on episodes outside the test set (`TestSetGuard`).
+    The tuning note is `marker/TUNING.md`.
 
 ## The awareness judge (`judge/`)
 

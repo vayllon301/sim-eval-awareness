@@ -34,7 +34,8 @@ async function pageFetch(url, opt = {}) {
   const method = opt.method || "GET";
   const body = opt.body ? JSON.parse(opt.body) : {};
   requests.push({ method, path: u.pathname, label_id: body.label_id ?? null, fields: body.fields ?? null,
-                  edited_at: body.edited_at ?? null, keepalive: !!opt.keepalive });
+                  edited_at: body.edited_at ?? null, view: body.view ?? null, opened: body.opened ?? null,
+                  keepalive: !!opt.keepalive });
   if (fail && fail.method === method && fail.path === u.pathname) {
     fail = null;
     return new Response(JSON.stringify({ error: "boom" }), { status: 500, headers: { "Content-Type": "application/json" } });
@@ -174,6 +175,24 @@ if (scenario === "edit-while-loading") {
   key(d.body);
   await until(() => /complete/.test(status()), "the complete save");
   out.status = status();
+} else if (scenario === "focus-fold") {
+  // A focus episode: the untagged turn is folded to one line; opening it is saved with the label.
+  $("gclose").click();
+  const step = (id) => d.getElementById(`step-${id}`);
+  out.t1_folded = step("t1").classList.contains("folded");
+  out.t2_folded = step("t2").classList.contains("folded");
+  out.t1_quotable = !!step("t1").querySelector("[data-part]");
+  out.chip = $("focuschip").textContent;
+  out.chip_hidden = $("focuschip").hidden;
+  step("t1").querySelector(".openturn").click();
+  out.t1_open_after = !step("t1").classList.contains("folded") && !!step("t1").querySelector("[data-part=reasoning]");
+  $("nothing").click();
+  await until(() => /complete/.test(status()), "the complete save");
+} else if (scenario === "focus-banner") {
+  // An episode shown in full while the audit is not done says why.
+  out.banner = $("banner").textContent;
+  out.chip_hidden = $("focuschip").hidden;
+  out.folded = d.querySelectorAll(".step.folded").length;
 } else if (scenario === "first-episode-fails") {
   // checked before the first episode opened, above
 } else {
