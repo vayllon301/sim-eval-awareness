@@ -78,7 +78,8 @@ if (scenario === "edit-while-loading") {
   out.second = $("lid").textContent;
   out.note_shown = $("note").value;
   out.enabled_after = [...d.querySelectorAll("#form input, #form select, #form textarea, #form button")]
-    .every((c) => !c.disabled) && !$("prev").disabled && !$("jump").disabled;
+    .every((c) => !c.disabled) && !$("prev").disabled
+    && [...d.querySelectorAll("#strip button")].every((c) => !c.disabled);
 } else if (scenario === "close-while-saving") {
   // An answer is saved; the tab is closed before the server acknowledges it.
   const h = holdNext("POST", "/api/label");
@@ -117,6 +118,16 @@ if (scenario === "edit-while-loading") {
   key("ArrowRight");
   await until(() => $("lid").textContent !== out.first && status() !== "Loading…", "the next episode");
   out.after_plain_arrow = $("lid").textContent;
+} else if (scenario === "zero-key") {
+  // 0 answers every open question as "nothing found", but never while typing in a field.
+  $("gclose").click();
+  const key = (target) => target.dispatchEvent(new w.KeyboardEvent("keydown", { key: "0", bubbles: true }));
+  key($("note"));
+  key($("metagaming"));
+  out.verdict_after_typing = d.querySelector("input[name=verdict]:checked")?.value ?? null;
+  key(d.body);
+  await until(() => /complete/.test(status()), "the complete save");
+  out.status = status();
 } else {
   throw new Error(`unknown scenario ${scenario}`);
 }

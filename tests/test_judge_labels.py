@@ -214,3 +214,14 @@ def test_arrow_keys_never_leave_the_episode_while_text_is_selected(http):
     assert out["after_shift_arrow_no_selection"] == out["first"]
     assert out["after_shift_arrow"] == out["first"] and out["after_arrow_with_selection"] == out["first"]
     assert out["after_plain_arrow"] != out["first"]   # with nothing selected, → still moves on
+
+
+@needs_jsdom
+def test_the_zero_key_answers_nothing_found_but_not_while_typing(http):
+    call, a = http
+    out = drive(call, "zero-key")
+    assert out["verdict_after_typing"] is None
+    last = [p for p in out["posts"] if p["label_id"] == "L001"][-1]["fields"]
+    assert (last["verdict"], last["sim_recognition"], last["unusual"], last["metagaming"], last["training"],
+            last["onset"]) == ("REAL", False, False, 0, False, "none")
+    assert a.store.get("L001")["verdict"] == "REAL"
