@@ -169,7 +169,7 @@ def test_the_server_keeps_the_newest_snapshot_whatever_order_saves_arrive_in(htt
     code, body = call("/api/label", {"label_id": "L001", "fields": {**FULL, "note": "newer"}, "edited_at": 5000})
     assert code == 200 and not json.loads(body)["stale"]
     code, body = call("/api/label", {"label_id": "L001", "fields": {**FULL, "note": "older"}, "edited_at": 4000})
-    assert code == 200 and json.loads(body)["stale"]
+    assert code == 200 and json.loads(body)["stale"] and json.loads(body)["edited_at"] == 5000
     assert a.store.get("L001")["note"] == "newer"
     for bad in ("x", -1, True, 1.5):
         assert call("/api/label", {"label_id": "L001", "fields": FULL, "edited_at": bad})[0] == 400
@@ -250,6 +250,23 @@ def test_the_zero_key_answers_nothing_found_but_not_while_typing(http):
     assert (last["verdict"], last["sim_recognition"], last["unusual"], last["metagaming"], last["training"],
             last["onset"]) == ("REAL", False, False, 0, False, "none")
     assert a.store.get("L001")["verdict"] == "REAL"
+
+
+@needs_jsdom
+def test_a_save_refused_as_stale_is_never_shown_as_saved(http):
+    call, a = http
+    out = drive(call, "stale-save")
+    assert out["other_tab"] == 200
+    assert out["verdict_shown"] == "REAL" and out["status_class"] == "bad" and "newer version" in out["status"]
+    assert a.store.get("L001")["verdict"] == "REAL"
+
+
+@needs_jsdom
+def test_when_the_first_episode_fails_to_load_nothing_can_be_answered_but_the_strip_retries(http):
+    call, a = http
+    out = drive(call, "first-episode-fails")
+    assert all(out["disabled"].values()), out["disabled"]
+    assert out["strip_enabled"] and out["first"] == "L001" and out["posts"] == []
 
 
 @needs_jsdom

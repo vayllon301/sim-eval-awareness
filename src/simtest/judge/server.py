@@ -106,7 +106,7 @@ class LabelApp:
                                 render_version=T.RENDER_VERSION, transcript_sha256=T.transcript_sha256(steps))
         stale = edited_at is not None and rec.get("edited_at") != edited_at   # a newer snapshot is already saved
         return {"label_id": label_id, "saved_at": rec["saved_at"], "missing": missing(rec),
-                "complete": is_complete(rec), "stale": stale}
+                "complete": is_complete(rec), "stale": stale, "edited_at": rec.get("edited_at")}
 
 
 _LOCAL = {"127.0.0.1", "localhost", "[::1]"}

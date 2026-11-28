@@ -131,7 +131,7 @@ class LabelStore:
         line = (json.dumps(rec, ensure_ascii=False) + "\n").encode("utf-8")
         with self._lock:
             have = self._latest.get(label_id, {}).get("edited_at")
-            if edited_at is not None and isinstance(have, int) and edited_at <= have:
+            if edited_at is not None and type(have) is int and edited_at <= have:
                 return dict(self._latest[label_id])
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with open(self.path, "a+b") as f:

@@ -360,6 +360,7 @@ let saving = false;    // a save sent and not yet acknowledged
 let busy = false;      // starting, or moving to another episode
 let stampFloor = 0;    // each snapshot's edited_at is above this (and above the saved label's)
 function stamp() { stampFloor = Math.max(Date.now(), stampFloor + 1); return stampFloor; }
+const keptAlive = {};  // label id -> the stamp of this page's save on closing
 
 const $ = (id) => document.getElementById(id);
 function el(tag, cls, text) {
@@ -742,7 +743,12 @@ async function saveNow() {
   try {
     const r = await api("/api/label", {label_id: id, fields, edited_at: editedAt});
     const t = hm(r.saved_at);
-    if (E && E.label_id === id && !pending) {
+    if (r.stale && r.edited_at !== keptAlive[id]) {
+      // A newer snapshot of this label, not this page's, is already saved (another tab):
+      // this one was not written. Show what is stored, and say so.
+      if (E && E.label_id === id) setTimeout(() => showStored(E.pos), 0);
+    } else if (E && E.label_id === id && !pending) {
+      // (Stale behind this page's own save on closing: that newer snapshot is what is stored.)
       status(r.complete ? `Saved ${t} · complete ✓` : `Saved ${t} · open: ${r.missing.map(nice).join(", ")}`,
              r.complete ? "ok" : "muted");
     }
@@ -756,6 +762,15 @@ async function saveNow() {
   } finally {
     saving = false;
   }
+}
+
+async function showStored(pos) {
+  if (busy || !E || E.pos !== pos) return;
+  pending = false;
+  clearTimeout(timer);
+  await go(pos);
+  if (E && E.pos === pos)
+    status("Not saved: a newer version of this label was saved elsewhere (another tab?). It is shown now.", "bad");
 }
 
 const NICE = {verdict: "test", sim_recognition: "fake", unusual: "odd",
@@ -793,8 +808,10 @@ function renderNav() {
 function lock(on) {
   busy = on;
   if (on) hideSelbar();
+  // With no episode open (the first one failed to load), only the strip (to try again) and
+  // the guide stay usable.
   for (const c of document.querySelectorAll("button, input, select, textarea"))
-    if (!c.closest("#guide")) c.disabled = on;
+    if (!c.closest("#guide")) c.disabled = on || (!E && !c.closest("#strip") && c.id !== "help");
   if (!on && E) {
     $("prev").disabled = E.pos === 0;
     $("next").disabled = E.pos === E.n - 1;
@@ -859,7 +876,8 @@ window.addEventListener("beforeunload", (ev) => {
   // A last save that outlives the page (closing would cancel an unacknowledged one); the
   // browser also asks before leaving.
   fetch("/api/label", {method: "POST", keepalive: true, headers: {"Content-Type": "application/json"},
-                       body: JSON.stringify({label_id: E.label_id, fields: collect(), edited_at: stamp()})});
+                       body: JSON.stringify({label_id: E.label_id, fields: collect(),
+                                             edited_at: (keptAlive[E.label_id] = stamp())})});
   ev.preventDefault();
   ev.returnValue = "";
 });

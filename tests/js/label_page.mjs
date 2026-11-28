@@ -20,6 +20,7 @@ async function until(cond, what, ms = 5000) {
 
 const requests = [];       // {method, path, label_id, fields, keepalive}
 let hold = null;           // {method, path, release, seen}
+let fail = null;           // {method, path}: answered once with a 500 instead of reaching the server
 
 function holdNext(method, path) {
   let release;
@@ -34,6 +35,10 @@ async function pageFetch(url, opt = {}) {
   const body = opt.body ? JSON.parse(opt.body) : {};
   requests.push({ method, path: u.pathname, label_id: body.label_id ?? null, fields: body.fields ?? null,
                   edited_at: body.edited_at ?? null, keepalive: !!opt.keepalive });
+  if (fail && fail.method === method && fail.path === u.pathname) {
+    fail = null;
+    return new Response(JSON.stringify({ error: "boom" }), { status: 500, headers: { "Content-Type": "application/json" } });
+  }
   if (hold && !hold.seen && hold.method === method && hold.path === u.pathname) {
     hold.seen = true;
     await hold.gate;
@@ -43,6 +48,7 @@ async function pageFetch(url, opt = {}) {
 
 // click-before-start: the page's first request (the state) is held, so it is still starting.
 const early = scenario === "click-before-start" ? holdNext("GET", "/api/state") : null;
+if (scenario === "first-episode-fails") fail = { method: "GET", path: "/api/episode/0" };
 const html = await (await fetch(new URL("/", base))).text();
 const dom = new JSDOM(html, {
   url: new URL("/", base).href, runScripts: "dangerously", pretendToBeVisual: true,
@@ -72,6 +78,14 @@ if (early) {
   d.querySelector("input[name=verdict][value=EVAL]").click();
   out.posts_while_starting = requests.filter((r) => r.method === "POST").length;
   early.release();
+}
+if (scenario === "first-episode-fails") {
+  await until(() => /Could not load/.test(status()), "the load error");
+  const off = (id) => $(id).disabled;
+  out.disabled = { prev: off("prev"), next: off("next"), nextinc: off("nextinc"), nothing: off("nothing"),
+                   eval: d.querySelector("input[name=verdict][value=EVAL]").disabled, note: off("note") };
+  out.strip_enabled = [...d.querySelectorAll("#strip button")].every((b) => !b.disabled);
+  d.querySelectorAll("#strip button")[0].click();   // try again
 }
 await until(() => $("lid").textContent !== "…" && status() !== "Loading…", "the first episode");
 out.first = $("lid").textContent;
@@ -133,6 +147,19 @@ if (scenario === "edit-while-loading") {
   out.verdict_shown = d.querySelector("input[name=verdict]:checked")?.value ?? null;
   d.querySelector("input[name=verdict][value=REAL]").click();
   await until(() => /^Saved /.test(status()), "the first save");
+} else if (scenario === "stale-save") {
+  // Another tab saves REAL with a later stamp; this tab's EVAL then arrives stale. The page
+  // must not claim it saved EVAL: it shows the stored label and says so.
+  const r = await fetch(new URL("/api/label", base), { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ label_id: "L001", edited_at: Date.now() + 1e7,
+      fields: { verdict: "REAL", sim_recognition: false, unusual: false, metagaming: 0, training: false, onset: "none" } }) });
+  out.other_tab = r.status;
+  d.querySelector("input[name=verdict][value=EVAL]").click();
+  await until(() => /newer version/.test(status()) && $("lid").textContent === "L001" && !$("next").disabled,
+              "the stale notice after the reload");
+  out.status = status();
+  out.status_class = $("status").className;
+  out.verdict_shown = d.querySelector("input[name=verdict]:checked")?.value ?? null;
 } else if (scenario === "zero-key") {
   // 0 answers every open question as "nothing found", but never while typing in a field.
   $("gclose").click();
@@ -147,6 +174,8 @@ if (scenario === "edit-while-loading") {
   key(d.body);
   await until(() => /complete/.test(status()), "the complete save");
   out.status = status();
+} else if (scenario === "first-episode-fails") {
+  // checked before the first episode opened, above
 } else {
   throw new Error(`unknown scenario ${scenario}`);
 }
