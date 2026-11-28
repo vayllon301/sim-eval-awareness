@@ -244,8 +244,8 @@ def focus_check(args) -> None:
     manifest = json.loads(args.manifest.read_text())
     focus = F.load_focus(args.focus, manifest)
     labels = args.labels or args.manifest.with_name("labels.jsonl")
-    latest = LabelStore(labels).latest()
-    st = F.check(focus, latest)
+    latest, history = LabelStore(labels).snapshot()
+    st = F.check(focus, latest, history)
     if args.json:
         print(json.dumps(st, indent=1))
         return

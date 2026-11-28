@@ -315,8 +315,11 @@ def main(args: argparse.Namespace) -> None:
         if args.labels is not None and args.manifest is None:
             raise SystemExit("against the hand labels, give --manifest <manifest.json>: the pass needs every "
                              "drawn episode")
-        rep = kappa_files(args.results, args.labels, n_boot=args.boot, judge_path=args.reference,
-                          manifest_path=args.manifest)
+        try:
+            rep = kappa_files(args.results, args.labels, n_boot=args.boot, judge_path=args.reference,
+                              manifest_path=args.manifest)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
         print(dumps(rep) if args.json else format_report(rep))
         if args.record is not None:
             try:

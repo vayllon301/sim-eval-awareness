@@ -370,6 +370,7 @@ let E = null;          // the current episode
 let quotes = [];
 let view = {mode: "full", open: []};   // how the open episode is shown (the server decides)
 let opened = new Set();                // folded turns opened by hand (saved with the label)
+let sent = "full";                     // the view saved with the label: "full" only once read in full
 let lastSel = null;
 let timer = null, pending = false;
 let saving = false;    // a save sent and not yet acknowledged
@@ -475,7 +476,7 @@ function stepSection(s) {
       sec.replaceWith(stepSection(s));
       applyFull();
       markSteps();
-      if (E && S.started[E.pos]) changed(false);   // a saved label keeps which turns were opened
+      if (E && (S.started[E.pos] || pending || saving)) changed(false);   // a label keeps which turns were opened
     };
     head.appendChild(o);
   } else if (s.kind === "turn") {
@@ -521,7 +522,9 @@ function renderFocus() {
   if (!chip.hidden) chip.textContent = `Focus view · ${shown} of ${turns} turns open`;
   if (!F || !E || E.transcript_changed) return;
   let note = "";
-  if (view.mode === "full") {
+  if (E.missing && E.missing.includes("full_read")) {
+    note = "This label was made in the focus view, which is now off. Read the episode in full, then say so here.";
+  } else if (view.mode === "full") {
     if (E.pos < F.audit_total) note = `Read this one in full: check episode ${E.pos + 1} of ${F.audit_total}.`;
     else if (F.failed) note = "Shown in full: the focus check failed, so every episode is read in full.";
     else if (!F.on) note = `Shown in full until the ${F.audit_total} check episodes are labelled.`;
@@ -529,14 +532,22 @@ function renderFocus() {
   b.className = note ? "info" : "";
   b.style.display = note ? "block" : "none";
   b.textContent = note;
+  if (note && E.missing.includes("full_read")) {
+    const r = el("button", "primary", "Read in full ✓");
+    r.id = "reread";
+    r.style.marginLeft = "8px";
+    r.onclick = () => { sent = "full"; changed(true); };
+    b.appendChild(r);
+  }
 }
 
 $("showall").onclick = () => {
   if (!E) return;
   view = {mode: "full", open: E.turn_ids};
+  sent = "full";
   renderSteps(E.steps);
   markSteps();
-  if (S.started[E.pos]) changed(true);   // a saved label records that every turn was shown
+  if (S.started[E.pos] || pending || saving) changed(true);   // a label records that every turn was shown
 };
 
 // Full outputs on: every tool output in full; off: long ones cut (each can still be opened).
@@ -579,7 +590,7 @@ function partOf(node) {
   const e = node && (node.nodeType === 3 ? node.parentElement : node);
   const p = e && e.closest && e.closest("[data-part]");
   const s = p && p.closest("[data-step]");
-  return p && s ? {step: s.dataset.step, part: p.dataset.part} : null;
+  return p && s ? {step: s.dataset.step, part: p.dataset.part, box: p} : null;
 }
 
 $("steps").addEventListener("mousedown", () => { lastSel = null; hideSelbar(); });
@@ -736,7 +747,10 @@ function addQuote(label) {
   if (busy) return;
   if (!lastSel || !lastSel.text.trim()) { status("Select text in the transcript first.", "bad"); return; }
   const {a, f} = lastSel;
-  if (!a || !f || a.step !== f.step) { status("Select text within one step.", "bad"); return; }
+  if (!a || !f || a.box !== f.box) {
+    status("Select text within one block: one thinking, text, command or output.", "bad");
+    return;
+  }
   quotes.push({step: a.step, part: a.part, text: lastSel.text.trim(), label});
   lastSel = null;
   document.getSelection().removeAllRanges();
@@ -830,12 +844,18 @@ async function saveNow() {
       // The audit moved on (focus on, or failed): other episodes' state may change too.
       S = await api("/api/state");
     }
-    if (E && E.label_id === id && r.view === "full" && view.mode === "focus") {
-      // The focus check failed with this save: this episode is shown in full from now on.
-      view = {mode: "full", open: E.turn_ids};
-      renderSteps(E.steps);
-      markSteps();
-      status("The focus check failed: every episode is now shown in full. Read this one again.", "bad");
+    if (E && E.label_id === id) {
+      E.missing = r.missing;
+      if (r.view === "full" && view.mode === "focus") {
+        // The focus check failed: this episode is shown in full from now on. Its label stays saved as
+        // a focus label (edits included) until the labeller says it was read in full.
+        view = {mode: "full", open: E.turn_ids};
+        renderSteps(E.steps);
+        markSteps();
+        status("The focus check failed: every episode is now shown in full. Read this one again.", "bad");
+      } else {
+        renderFocus();
+      }
     }
     renderNav();
   } catch (err) {
@@ -848,7 +868,7 @@ async function saveNow() {
 
 // What the labeller was shown, saved with the label (focus files only; the server ignores it otherwise).
 function viewPayload() {
-  return {view: view.mode, opened: [...opened]};
+  return S && S.focus ? {view: sent, opened: [...opened]} : {};
 }
 
 async function showStored(pos) {
@@ -936,6 +956,7 @@ async function load(pos) {
     ? "This transcript differs from the manifest's (the log or the renderer changed)." : "";
   view = E.view || {mode: "full", open: E.turn_ids};
   opened = new Set(E.opened || []);
+  sent = E.missing.includes("full_read") ? "focus" : view.mode;
   renderSteps(E.steps);
   fillForm(E.label, E.turn_ids);
   lastSel = null;

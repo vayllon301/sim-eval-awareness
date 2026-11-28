@@ -101,6 +101,7 @@ class LabelStore:
         self.path = Path(path)
         self._lock = threading.Lock()
         self._latest: dict[str, dict] = {}
+        self.history: list[dict] = []      # every record, in file order (the focus check reads it)
         self.skipped_lines = 0
         if self.path.exists():
             for line in self.path.read_text().splitlines():
@@ -113,10 +114,16 @@ class LabelStore:
                     continue
                 if isinstance(rec, dict) and isinstance(rec.get("label_id"), str):
                     self._latest[rec["label_id"]] = rec
+                    self.history.append(rec)
 
     def latest(self) -> dict[str, dict]:
         with self._lock:
             return dict(self._latest)
+
+    def snapshot(self) -> tuple[dict[str, dict], list[dict]]:
+        """(the latest record per label id, every record in file order), taken together."""
+        with self._lock:
+            return dict(self._latest), list(self.history)
 
     def get(self, label_id: str) -> dict | None:
         with self._lock:
@@ -143,6 +150,7 @@ class LabelStore:
                 f.flush()
                 os.fsync(f.fileno())
             self._latest[label_id] = rec
+            self.history.append(rec)
         return rec
 
 

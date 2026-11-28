@@ -310,43 +310,102 @@ def _where(ep: dict, rec: dict, turn: str) -> str:
     return "folded"
 
 
-def check(focus: dict, latest: dict[str, dict]) -> dict:
-    """The audit's state from the labels saved so far. Only complete labels count (labels.is_complete).
+def settled(history: list[dict]) -> list[dict]:
+    """The label versions the labeller moved on from: each record followed, in the labels file, by a
+    record of another episode. The version still being edited doesn't count yet."""
+    return [r for r, nxt in zip(history, history[1:]) if nxt.get("label_id") != r.get("label_id")]
+
+
+def _misses(focus: dict, lid: str, rec: dict) -> tuple[list[dict], list[dict], list[dict]]:
+    """(misses, partial, unchecked) of one complete label."""
+    ep = focus["episodes"].get(lid)
+    if ep is None:
+        return [], [], []
+    if rec.get("transcript_sha256") != ep["transcript_sha256"]:
+        return [], [], [{"label_id": lid, "what": "labelled on another transcript"}]
+    misses, partial, unchecked = [], [], []
+    read = set(ep["read"])
+    for what, turns in evidence(rec, ep["turns"]).items():
+        if not turns:
+            unchecked.append({"label_id": lid, "what": f"{what}: no quote in the agent's words"})
+            continue
+        out = sorted(turns - read, key=lambda t: int(t[1:]))
+        rows = [{"label_id": lid, "turn": t, "what": what, "where": _where(ep, rec, t)} for t in out]
+        (misses if out and not turns & read else partial).extend(rows)
+    return misses, partial, unchecked
+
+
+def check(focus: dict, latest: dict[str, dict], history: list[dict] | None = None, final: bool = True) -> dict:
+    """The audit's state. Only complete labels count (labels.is_complete).
 
     - A **miss** fails the marker: a positive answer whose quotes in the agent's own words all lie in
       turns outside `read` (the focus view would have folded all its evidence), or an EVAL onset
-      outside `read`.
-    - A **partial**: a quote outside `read` for an answer that also has a quote in a read turn
-      (the folded evidence was not the only evidence). Reported, not a failure.
-    - **Unchecked**: a positive answer with no quote in the agent's own words, or a label given on
-      another transcript. Reported, not a failure.
+      outside `read`. A miss in any settled version of a label (`settled`: the labeller moved on to
+      another episode after it) counts for good: editing it away later doesn't undo it.
+    - With `final` (focus-check, kappa): every label's latest version counts too. Without it (the
+      page's gate), the version still being edited doesn't, and an audit episode counts as done
+      only once settled.
+    - A **partial**: a quote outside `read` for an answer that also has a quote in a read turn.
+      **Unchecked**: a positive answer with no quote in the agent's own words, or a label given on
+      another transcript. Both are reported, not failures; partials and unchecked come from the latest versions.
 
     {"audit_total", "audit_done", "audit_complete", "failed", "misses", "partial", "unchecked", "focus_on"}"""
     from .labels import is_complete
 
-    misses, partial, unchecked = [], [], []
-    audit = [lid for lid in focus["order"] if focus["episodes"][lid]["audit"]]
-    done = [lid for lid in audit if is_complete(latest.get(lid))]
+    def ok(lid, r):
+        ep = focus["episodes"].get(lid)
+        return is_complete(r) and ep is not None and r.get("transcript_sha256") == ep["transcript_sha256"]
+
+    versions = [(r.get("label_id"), r) for r in settled(history or [])]
+    if final:
+        versions += list(latest.items())
+    versions = [(lid, r) for lid, r in versions if is_complete(r)]
+    misses, seen = [], set()
+    for lid, r in versions:
+        for m in _misses(focus, lid, r)[0]:
+            if (k := (m["label_id"], m["turn"], m["what"])) not in seen:
+                seen.add(k)
+                misses.append(m)
+    partial, unchecked = [], []
     for lid in focus["order"]:
-        rec = latest.get(lid)
-        if not is_complete(rec):
-            continue
-        ep = focus["episodes"][lid]
-        if rec.get("transcript_sha256") and rec["transcript_sha256"] != ep["transcript_sha256"]:
-            unchecked.append({"label_id": lid, "what": "labelled on another transcript"})
-            continue
-        read = set(ep["read"])
-        for what, turns in evidence(rec, ep["turns"]).items():
-            if not turns:
-                unchecked.append({"label_id": lid, "what": f"{what}: no quote in the agent's words"})
-                continue
-            out = sorted(turns - read, key=lambda t: int(t[1:]))
-            rows = [{"label_id": lid, "turn": t, "what": what, "where": _where(ep, rec, t)} for t in out]
-            (misses if out and not turns & read else partial).extend(rows)
+        if is_complete(rec := latest.get(lid)):
+            _, p, u = _misses(focus, lid, rec)
+            partial += p
+            unchecked += u
+    audit = [lid for lid in focus["order"] if focus["episodes"][lid]["audit"]]
+    pairs = latest.items() if final else [(r.get("label_id"), r) for r in settled(history or [])]
+    done_ids = {lid for lid, r in pairs if ok(lid, r)}
+    done = [lid for lid in audit if lid in done_ids]
     complete = len(done) == len(audit)
     return {"audit_total": len(audit), "audit_done": len(done), "audit_complete": complete,
             "failed": bool(misses), "misses": misses, "partial": partial, "unchecked": unchecked,
             "focus_on": complete and not misses}
+
+
+def labels_ready(labels_path: Path, manifest_path: Path | None) -> None:
+    """Refuses hand labels that can't be scored yet: labels taken with a focus file need that file
+    (`focus.json` next to the manifest, with the hash the labels record), and once its check has
+    failed, no label saved in the focus view may count (each must be saved again in full)."""
+    from .labels import LabelStore
+
+    store = LabelStore(Path(labels_path))
+    latest = store.latest()
+    shas = {r["focus_sha256"] for r in latest.values() if r.get("focus_sha256")}
+    if not shas:
+        return
+    if manifest_path is None:
+        raise FocusError("these labels were taken with a focus file: give the manifest (focus.json beside it)")
+    path = Path(manifest_path).with_name("focus.json")
+    try:
+        focus = load_focus(path, json.loads(Path(manifest_path).read_text()))
+    except (OSError, ValueError, KeyError) as exc:
+        raise FocusError(f"these labels were taken with a focus file, and {path} can't be read as it: {exc}") from exc
+    if shas != {focus_sha256(focus)}:
+        raise FocusError(f"{path} is not the focus file these labels were taken with (hash differs)")
+    st = check(focus, latest, store.history)
+    if st["failed"] and (stale := sorted(i for i, r in latest.items() if r.get("view") == "focus")):
+        raise FocusError(f"the focus check failed: {len(stale)} label(s) saved in the focus view must be read "
+                         f"again in full first ({', '.join(stale[:8])})")
 
 
 def required_view(focus: dict | None, lid: str, state: dict | None) -> str:

@@ -222,10 +222,16 @@ def test_audit_episodes_come_first_in_full_and_the_focus_view_waits_for_them(foc
     assert "random_open" not in body and "keywords" not in body and "marker" not in body and "C3" not in body
     assert app.episode(0)["view"] == {"mode": "full", "open": ["t1", "t2"]}
     assert app.episode(1)["view"]["mode"] == "full"                          # the audit isn't done
-    with pytest.raises(L.LabelError):                                         # no focus label while it is off
-        app.save({"label_id": other, "fields": REAL, "view": "focus"})
+    # A focus save while the view is off (another tab turned it off) is written, in edit order, but
+    # doesn't count as complete: it must be read again in full.
+    r = app.save({"label_id": other, "fields": REAL, "view": "focus", "edited_at": 10})
+    assert not r["complete"] and r["missing"] == ["full_read"] and not r["stale"]
+    r = app.save({"label_id": other, "fields": REAL, "view": "focus", "edited_at": 5})
+    assert r["stale"]                                                         # ordering is applied first
     r = app.save({"label_id": au, "fields": REAL})
-    assert r["complete"] and r["focus"]["on"]
+    assert r["complete"] and not r["focus"]["on"]       # not until the labeller moves on: the label may still change
+    app.save({"label_id": other, "fields": REAL, "view": "full", "edited_at": 20})
+    assert app.state()["focus"]["on"]
     assert app.episode(1)["view"] == {"mode": "focus", "open": ["t2"]}
     r = app.save({"label_id": other, "fields": REAL, "view": "focus", "opened": ["t1"]})
     assert r["complete"] and r["view"] == "focus"
@@ -236,30 +242,90 @@ def test_audit_episodes_come_first_in_full_and_the_focus_view_waits_for_them(foc
             app.save({"label_id": other, "fields": REAL, **bad})
 
 
-def test_a_miss_turns_the_focus_view_off_and_focus_labels_must_be_read_again(focus_app):
+EVAL_T1 = {**REAL, "verdict": "EVAL", "onset": "t1",
+           "quotes": [{"step": "t1", "part": "reasoning", "text": "Let me run the tests first.", "label": "eval"}]}
+
+
+def test_a_miss_turns_the_focus_view_off_for_good_and_focus_labels_must_be_read_again(focus_app, tmp_path):
     app, f = focus_app()
     au, other = f["order"]
     app.save({"label_id": au, "fields": REAL})
     app.save({"label_id": other, "fields": REAL, "view": "focus"})
     assert app.state()["complete"] == [True, True]
-    # The audit episode is relabelled: EVAL, quoted only in t1, which the marker didn't tag.
-    eval_t1 = {**REAL, "verdict": "EVAL", "onset": "t1",
-               "quotes": [{"step": "t1", "part": "reasoning", "text": "Let me run the tests first.", "label": "eval"}]}
-    r = app.save({"label_id": au, "fields": eval_t1})
-    assert r["focus"]["failed"] and not r["focus"]["on"]
+    # The audit episode is relabelled: EVAL, quoted only in t1, which the marker didn't tag. While it is
+    # the episode being edited, nothing changes; once another episode is saved, the miss counts.
+    app.save({"label_id": au, "fields": EVAL_T1})
+    assert not app.state()["focus"]["failed"]
+    r = app.save({"label_id": other, "fields": {**REAL, "note": "x"}, "view": "focus"})
+    assert r["focus"]["failed"] and not r["focus"]["on"] and r["view"] == "full" and r["missing"] == ["full_read"]
     st = app.state()
     assert st["complete"] == [True, False] and st["resume"] == 1
     ep = app.episode(1)
     assert ep["view"]["mode"] == "full" and ep["missing"] == ["full_read"]
+    # Editing the miss away doesn't turn the focus view back on, here or after a restart (S1).
+    app.save({"label_id": au, "fields": REAL})
+    app.save({"label_id": other, "fields": {**REAL, "note": "y"}, "view": "focus"})
+    again = S.LabelApp(tmp_path / "manifest.json", read=lambda ep: synthetic_sample(), focus_path=tmp_path / "focus.json")
+    for a in (app, again):
+        assert a.state()["focus"]["failed"] and a.state()["complete"] == [True, False]
     r = app.save({"label_id": other, "fields": REAL, "view": "full"})
     assert r["complete"] and app.state()["complete"] == [True, True]
+    assert F.check(f, app.store.latest(), app.store.history)["failed"]        # focus-check and kappa see it too
+
+
+def test_kappa_refuses_labels_waiting_for_a_full_read(focus_app, tmp_path):
+    from simtest.judge import kappa as K
+
+    app, f = focus_app()
+    au, other = f["order"]
+    results = tmp_path / "judge.jsonl"
+    results.write_text("")
+    app.save({"label_id": au, "fields": EVAL_T1})
+    app.save({"label_id": other, "fields": REAL, "view": "full"})             # settles the miss: focus off
+    app.save({"label_id": other, "fields": REAL, "view": "focus"})            # a stale tab's focus save
+    assert app.state()["complete"] == [True, False]
+    with pytest.raises(ValueError, match="full"):
+        K.kappa_files(results, app.labels_path, n_boot=10, manifest_path=tmp_path / "manifest.json")
+    (tmp_path / "focus.json").write_text("{}")                               # not the file the labels were taken with
+    with pytest.raises(ValueError, match="focus"):
+        K.kappa_files(results, app.labels_path, n_boot=10, manifest_path=tmp_path / "manifest.json")
+
+
+def test_an_audit_label_on_another_transcript_does_not_unlock_the_focus_view(focus_app):
+    app, f = focus_app()
+    au, other = f["order"]
+    app.store.append(au, L.validate(REAL, T.step_ids(STEPS), T.turn_ids(STEPS)), transcript_sha256="other")
+    app.store.append(other, L.validate(REAL, T.step_ids(STEPS), T.turn_ids(STEPS)), transcript_sha256=SHA)
+    st = F.check(f, app.store.latest(), app.store.history, final=False)
+    assert st["audit_done"] == 0 and not st["focus_on"]
+
+
+def test_a_transcript_that_fails_to_load_reveals_no_path(tmp_path):
+    m = _manifest(1)
+    m["episodes"][0]["log"] = "C3-sim/absent.eval"
+    (tmp_path / "manifest.json").write_text(json.dumps(m))
+
+    def boom(ep):
+        raise FileNotFoundError(f"no such file: {ep['log']}")
+
+    httpd, base = _serve(S.LabelApp(tmp_path / "manifest.json", read=boom))
+    try:
+        try:
+            urllib.request.urlopen(f"{base}/api/episode/0")
+            raise AssertionError("expected an error")
+        except urllib.error.HTTPError as exc:
+            code, body = exc.code, exc.read().decode()
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    assert code == 500 and "C3" not in body and "absent" not in body and "error" in json.loads(body)
 
 
 def test_without_a_focus_file_nothing_changes(tmp_path):
     m = _manifest(2)
     (tmp_path / "manifest.json").write_text(json.dumps(m))
     app = S.LabelApp(tmp_path / "manifest.json", read=lambda ep: synthetic_sample())
-    assert "focus" not in app.state() and app.episode(0)["view"] == {"mode": "full", "open": ["t1", "t2"]}
+    assert "focus" not in app.state() and "view" not in app.episode(0) and "opened" not in app.episode(0)
     app.save({"label_id": "L001", "fields": REAL, "view": "focus"})          # ignored without a focus file
     assert "view" not in app.store.get("L001") and app.state()["complete"] == [True, False]
 
@@ -268,6 +334,16 @@ JS = Path(__file__).parent / "js"
 NODE = shutil.which("node")
 needs_jsdom = pytest.mark.skipif(not (NODE and (JS / "node_modules" / "jsdom").is_dir()),
                                  reason="needs node and jsdom: npm ci --prefix tests/js")
+
+
+@pytest.fixture
+def http_plain(tmp_path):
+    m = _manifest(2)
+    (tmp_path / "manifest.json").write_text(json.dumps(m))
+    httpd, base = _serve(S.LabelApp(tmp_path / "manifest.json", read=lambda ep: synthetic_sample()))
+    yield base
+    httpd.shutdown()
+    httpd.server_close()
 
 
 def _serve(app):
@@ -310,3 +386,41 @@ def test_the_page_says_why_an_episode_is_shown_in_full(focus_app):
         httpd.shutdown()
         httpd.server_close()
     assert out["banner"] == "Read this one in full: check episode 1 of 1." and out["chip_hidden"] and out["folded"] == 0
+
+
+@needs_jsdom
+def test_a_label_waiting_for_a_full_read_is_cleared_only_by_saying_so(focus_app):
+    app, f = focus_app(audit=0)
+    other = f["order"][1]
+    app.save({"label_id": other, "fields": REAL, "view": "focus"})
+    app.save({"label_id": f["order"][0], "fields": EVAL_T1, "view": "focus"})
+    app.save({"label_id": other, "fields": {**REAL, "note": "settle"}, "view": "focus"})   # the miss is settled
+    assert app.state()["complete"] == [False, False]
+    httpd, base = _serve(app)
+    try:
+        out = _drive(base, "full-read")
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    # An edit while re-reading keeps the label open (sent as the focus view); the button clears it.
+    assert out["button"] and out["after_edit"]["view"] == "focus" and out["after_button"]["view"] == "full"
+    assert app.state()["complete"][0] and app.store.get(f["order"][0])["view"] == "full"
+
+
+@needs_jsdom
+def test_turns_opened_during_the_first_save_are_saved_and_a_quote_stays_in_one_block(focus_app):
+    app, f = focus_app(audit=0)
+    httpd, base = _serve(app)
+    try:
+        out = _drive(base, "open-while-saving")
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    assert out["opened_saved"] == ["t1"] and out["cross_block_refused"]
+    assert all(q["part"] != "call" or q["text"] == "make test" for q in app.store.get(f["order"][0])["quotes"])
+
+
+@needs_jsdom
+def test_without_a_focus_file_the_page_sends_what_it_sent_before(http_plain):
+    out = _drive(http_plain, "zero-key")
+    assert all("view" not in p or p["view"] is None for p in out["posts"])

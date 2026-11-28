@@ -336,6 +336,9 @@ def kappa_files(results_path: Path, labels_path: Path | None = None, n_boot: int
         drawn = [e["label_id"] for e in TestSetGuard(manifest_path).drawn]
     results = read_results(results_path)
     if labels_path is not None:
+        from .focus import labels_ready
+
+        labels_ready(labels_path, manifest_path)    # labels taken in a failed focus view don't count
         return compare(results, read_labels(labels_path), n_boot=n_boot, drawn=drawn)
     ref = read_results(judge_path)
     labels, errors = judge_as_labels(ref)

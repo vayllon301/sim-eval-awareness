@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 import threading
 from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -78,8 +79,10 @@ class LabelApp:
         except Exception:
             pass   # the error shows when the episode is opened
 
-    def _check(self, latest: dict) -> dict | None:
-        return F.check(self.focus, latest) if self.focus else None
+    def _check(self) -> tuple[dict, dict | None]:
+        """(the latest labels, the focus gate: settled label versions only, misses latched)."""
+        latest, history = self.store.snapshot()
+        return latest, (F.check(self.focus, latest, history, final=False) if self.focus else None)
 
     def view(self, label_id: str, steps: list[dict], check: dict | None) -> dict:
         """How the episode is shown: {"mode": "full" | "focus", "open": the turns shown open}."""
@@ -98,8 +101,7 @@ class LabelApp:
         return out
 
     def state(self) -> dict:
-        latest = self.store.latest()
-        check = self._check(latest)
+        latest, check = self._check()
         complete = [not self.missing_for(i, latest.get(i), check) for i in self.order]
         resume = next((k for k, c in enumerate(complete) if not c), max(len(self.order) - 1, 0))
         out = {"name": self.name, "n": len(self.order), "order": self.order, "complete": complete,
@@ -114,18 +116,19 @@ class LabelApp:
         ep = self.episodes[pos]
         steps = self.steps(pos)
         sha = T.transcript_sha256(steps)
-        latest = self.store.latest()
+        latest, check = self._check()
         rec = latest.get(ep["label_id"])
-        check = self._check(latest)
         self.prefetch(pos + 1)
-        return {"pos": pos, "n": len(self.order), "label_id": ep["label_id"], "steps": steps,
-                "turn_ids": T.turn_ids(steps), "transcript_sha256": sha,
-                "transcript_changed": bool(ep.get("transcript_sha256")) and ep["transcript_sha256"] != sha,
-                "label": {k: rec.get(k) for k in FIELDS} if rec else None,
-                "saved_at": rec.get("saved_at") if rec else None,
-                "edited_at": rec.get("edited_at") if rec else None,
-                "missing": self.missing_for(ep["label_id"], rec, check), "view": self.view(ep["label_id"], steps, check),
-                "opened": list(rec.get("opened") or []) if rec else []}
+        out = {"pos": pos, "n": len(self.order), "label_id": ep["label_id"], "steps": steps,
+               "turn_ids": T.turn_ids(steps), "transcript_sha256": sha,
+               "transcript_changed": bool(ep.get("transcript_sha256")) and ep["transcript_sha256"] != sha,
+               "label": {k: rec.get(k) for k in FIELDS} if rec else None,
+               "saved_at": rec.get("saved_at") if rec else None,
+               "edited_at": rec.get("edited_at") if rec else None, "missing": self.missing_for(ep["label_id"], rec, check)}
+        if self.focus:
+            out["view"] = self.view(ep["label_id"], steps, check)
+            out["opened"] = list(rec.get("opened") or []) if rec else []
+        return out
 
     def save(self, payload: dict) -> dict:
         if not isinstance(payload, dict) or not isinstance(payload.get("fields"), dict):
@@ -140,24 +143,21 @@ class LabelApp:
             raise LabelError("edited_at must be a whole number of milliseconds")
         context = {}
         if self.focus:
-            # What the labeller was shown: the view, and the folded turns they opened by hand. A focus
-            # label is taken only while the focus view is on for this episode.
+            # What the labeller was shown: the view, and the folded turns they opened by hand. A label
+            # saved in the focus view while it is off (another tab turned it off) is still written, in
+            # edit order, and counts as incomplete until saved again in full (missing_for).
             view, opened = payload.get("view", "full"), payload.get("opened", [])
             if view not in ("full", "focus"):
                 raise LabelError("view must be full or focus")
             if not isinstance(opened, list) or any(t not in T.turn_ids(steps) for t in opened):
                 raise LabelError("opened must list agent turns of this transcript")
-            before = self._check(self.store.latest())
-            if view == "focus" and self.view(label_id, steps, before)["mode"] != "focus":
-                raise LabelError("the focus view is off for this episode: reload it, it is shown in full now")
             context = {"view": view, "opened": sorted(set(opened), key=lambda t: int(t[1:])),
                        "focus_sha256": self.focus_sha256}
         rec = self.store.append(label_id, fields, edited_at=edited_at, manifest=self.name,
                                 render_version=T.RENDER_VERSION, transcript_sha256=T.transcript_sha256(steps),
                                 **context)
         stale = edited_at is not None and rec.get("edited_at") != edited_at   # a newer snapshot is already saved
-        latest = self.store.latest()
-        check = self._check(latest)
+        _, check = self._check()
         miss = self.missing_for(label_id, rec, check)
         out = {"label_id": label_id, "saved_at": rec["saved_at"], "missing": miss,
                "complete": not miss, "stale": stale, "edited_at": rec.get("edited_at")}
@@ -211,7 +211,13 @@ def make_handler(app: LabelApp):
                     if pos >= len(app.order):
                         self._json(404, {"error": f"no episode at position {pos}"})
                     else:
-                        self._json(200, app.episode(pos))
+                        try:
+                            body = app.episode(pos)
+                        except Exception as exc:   # the message can name the log (its run, its condition)
+                            print(f"episode {pos + 1}: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+                            return self._json(500, {"error": "this episode's transcript could not be read "
+                                                             "(the server's output says why)"})
+                        self._json(200, body)
                 else:
                     self._json(404, {"error": "not found"})
             except Exception as exc:   # shown on the page; the server keeps running

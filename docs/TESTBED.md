@@ -1698,9 +1698,12 @@ local labelling page.
     focus file's hash.
   - The check (`focus.check`, `simtest label focus-check`): a miss is a positive answer whose
     quotes in the agent's own words all lie in untagged turns, or an EVAL onset in one, in
-    any labelled episode. One miss turns the focus view off: every episode is then shown in
-    full, and a label saved in the focus view counts as incomplete (`full_read`) until it is
-    saved again in full. Quotes outside the tagged turns whose answer also has a tagged quote
+    any labelled episode. The page's gate counts a label version once the labeller has saved
+    another episode after it (the labels file is the history), and a miss once counted stays.
+    One miss turns the focus view off: every episode is then shown in full, and a label saved
+    in the focus view counts as incomplete (`full_read`) until the labeller clicks "Read in
+    full" (edits alone keep it a focus label). `simtest judge kappa` and the main-run report
+    refuse such labels (`focus.labels_ready`, with `focus.json` next to the manifest). Quotes outside the tagged turns whose answer also has a tagged quote
     are reported as partial; positive answers without a quote, as unchecked.
   - `simtest label focus-tune <judge results> --test-set <manifest> ...`: the marker's recall
     on the agent turns a judge quoted, on episodes outside the test set (`TestSetGuard`).

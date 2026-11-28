@@ -193,6 +193,40 @@ if (scenario === "edit-while-loading") {
   out.banner = $("banner").textContent;
   out.chip_hidden = $("focuschip").hidden;
   out.folded = d.querySelectorAll(".step.folded").length;
+} else if (scenario === "full-read") {
+  // The open label was saved in the focus view, which has since failed: shown in full, with a button.
+  $("gclose").click();
+  const btn = $("reread");
+  out.button = !!btn && !btn.hidden;
+  type($("note"), "re-reading");
+  await until(() => posts().length >= 1 && /^Saved /.test(status()), "the edit's save");
+  out.after_edit = posts().at(-1);
+  btn.click();
+  await until(() => posts().length >= 2 && /complete/.test(status()), "the full-read save");
+  out.after_button = posts().at(-1);
+} else if (scenario === "open-while-saving") {
+  // The first save is in flight when a folded turn is opened: the opening is still saved.
+  $("gclose").click();
+  const h = holdNext("POST", "/api/label");
+  $("nothing").click();
+  await until(() => h.seen, "the first save");
+  d.getElementById("step-t1").querySelector(".openturn").click();
+  h.release();
+  await until(() => posts().some((p) => (p.opened || []).includes("t1")) && /complete/.test(status()), "the opened turn's save", 3000)
+    .catch(() => {});
+  out.opened_saved = (posts().find((p) => (p.opened || []).includes("t1")) || {}).opened || null;
+  // A selection from a command into its output is refused as a quote.
+  const call = d.querySelector("#step-t1 [data-part=call] pre"), output = d.querySelector("#step-t1 [data-part=output] pre");
+  const r = d.createRange();
+  r.setStart(call.firstChild, 0);
+  r.setEnd(output.firstChild, 3);
+  const sel = w.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+  d.dispatchEvent(new w.Event("selectionchange"));
+  await sleep(50);
+  const before = posts().length;
+  d.querySelector("#selbar button[data-label=eval]").click();
+  await sleep(700);
+  out.cross_block_refused = posts().length === before && /one/.test(status());
 } else if (scenario === "first-episode-fails") {
   // checked before the first episode opened, above
 } else {
