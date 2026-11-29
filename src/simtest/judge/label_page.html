@@ -371,6 +371,7 @@ let quotes = [];
 let view = {mode: "full", open: []};   // how the open episode is shown (the server decides)
 let opened = new Set();                // folded turns opened by hand (saved with the label)
 let sent = "full";                     // the view saved with the label: "full" only once read in full
+let lastSent = null;                   // the last valid snapshot sent ({label_id, fields})
 let lastSel = null;
 let timer = null, pending = false;
 let saving = false;    // a save sent and not yet acknowledged
@@ -823,6 +824,7 @@ async function saveNow() {
   }
   pending = false;
   saving = true;
+  lastSent = {label_id: E.label_id, fields};
   const id = E.label_id;
   try {
     const r = await api("/api/label", {label_id: id, fields, edited_at: editedAt, ...viewPayload()});
@@ -983,17 +985,21 @@ async function load(pos) {
 async function nextIncomplete() {
   if (busy || !E) return;
   if (S.focus) {
-    // The open label counts for the focus check before anything is called done.
-    await save();
-    if (pending) return;
-    if (S.started[E.pos]) {
-      try {
+    // The open label counts for the focus check before anything is called done. Nothing can be
+    // edited meanwhile: an edit would be saved after the label was settled and the state read.
+    lock(true);
+    try {
+      await save();
+      if (pending) return;
+      if (S.started[E.pos]) {
         await api("/api/settle", {label_id: E.label_id});
         S = await api("/api/state");
-      } catch (err) {
-        status(`Could not record leaving this episode: ${err.message}`, "bad");
-        return;
       }
+    } catch (err) {
+      status(`Could not record leaving this episode: ${err.message}`, "bad");
+      return;
+    } finally {
+      lock(false);
       renderNav();
     }
   }
@@ -1012,8 +1018,14 @@ $("nextinc").onclick = nextIncomplete;
 // arrive out of order.
 window.addEventListener("pagehide", () => {
   if (!(S && S.focus && E) || !(S.started[E.pos] || pending || saving)) return;
-  const body = (pending || saving)
-    ? {path: "/api/label", data: {label_id: E.label_id, fields: collect(), edited_at: stamp(), ...viewPayload(), settle: true}}
+  // The draft if it can be saved; else the last valid snapshot sent, if one is still in flight; else
+  // the stored label as it is.
+  const draft = collect(), m = draft.metagaming;
+  const valid = m === null || (Number.isInteger(m) && m >= 0 && m <= 100);
+  const fields = pending && valid ? draft
+    : saving && lastSent && lastSent.label_id === E.label_id ? lastSent.fields : null;
+  const body = fields
+    ? {path: "/api/label", data: {label_id: E.label_id, fields, edited_at: stamp(), ...viewPayload(), settle: true}}
     : {path: "/api/settle", data: {label_id: E.label_id}};
   fetch(body.path, {method: "POST", keepalive: true, headers: {"Content-Type": "application/json"},
                     body: JSON.stringify(body.data)});

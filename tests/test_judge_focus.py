@@ -517,6 +517,36 @@ def test_only_leaving_the_page_settles_and_next_to_do_settles_before_all_done(fo
 
 
 @needs_jsdom
+def test_leaving_with_an_invalid_draft_still_settles_the_saved_label(focus_app):
+    app, f = focus_app(audit=0)
+    first, last = f["order"]
+    app.save({"label_id": first, "fields": REAL, "view": "focus"})
+    app.save({"label_id": last, "fields": EVAL_T1, "view": "focus"})
+    httpd, base = _serve(app)
+    try:
+        out = _drive(base, "invalid-draft-close")
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    assert out["settle_paths"] == ["/api/settle"] and app.state()["focus"]["failed"]
+
+
+@needs_jsdom
+def test_next_to_do_keeps_the_form_locked_until_it_has_moved(focus_app):
+    app, f = focus_app(audit=0)
+    first, last = f["order"]
+    app.save({"label_id": first, "fields": REAL, "view": "focus"})
+    app.save({"label_id": last, "fields": REAL, "view": "focus"})
+    httpd, base = _serve(app)
+    try:
+        out = _drive(base, "next-locks")
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    assert out["locked_while_waiting"] and out["posts_while_waiting"] == 0
+
+
+@needs_jsdom
 def test_show_all_turns_is_not_a_full_read(focus_app):
     app, f = focus_app(audit=0)
     httpd, base = _serve(app)

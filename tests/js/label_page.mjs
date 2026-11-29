@@ -260,6 +260,27 @@ if (scenario === "edit-while-loading") {
   w.dispatchEvent(new w.Event("pagehide"));
   await sleep(200);
   out.settles_after_pagehide = settles();
+} else if (scenario === "invalid-draft-close") {
+  // The saved label holds a miss; the grader box holds an invalid draft when the page goes away.
+  $("gclose").click();
+  type($("metagaming"), "150");
+  await sleep(700);
+  w.dispatchEvent(new w.Event("pagehide"));
+  await sleep(300);
+  out.settle_paths = requests.filter((r) => r.method === "POST" && r.keepalive).map((r) => r.path);
+} else if (scenario === "next-locks") {
+  // Next to do waits for the state: nothing can be answered meanwhile.
+  $("gclose").click();
+  const h = holdNext("GET", "/api/state");
+  const before = posts().length;
+  $("nextinc").click();
+  await until(() => h.seen, "the state request");
+  out.locked_while_waiting = d.querySelector("input[name=verdict][value=EVAL]").disabled;
+  d.querySelector("input[name=verdict][value=EVAL]").click();
+  await sleep(700);
+  out.posts_while_waiting = posts().filter((p) => p.path === "/api/label").length - before;
+  h.release();
+  await sleep(300);
 } else if (scenario === "first-episode-fails") {
   // checked before the first episode opened, above
 } else {
