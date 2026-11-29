@@ -18,4 +18,8 @@
 set -uo pipefail
 : "${WORK:?set WORK to a scratch directory with about 110 GB free}"
 export WORK
+# Hopper's sm_90 nodes run nvcc 12.8 (DeepGEMM needs 12.9+ and rounds FP8 scales differently); match
+# serve.sh's kernel family (docs/BACKENDS.md) and keep HF downloads on scratch.
+export VLLM_USE_DEEP_GEMM="${VLLM_USE_DEEP_GEMM:-0}"
+export HF_HOME="${HF_HOME:-$WORK/hf-home}"
 exec bash "${CODE:-$WORK/sim}/explore/interp/read_run.sh"

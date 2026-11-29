@@ -412,9 +412,12 @@ def test_the_job_asks_for_one_gpu_and_leaves_the_time_limit_to_sbatch():
 def test_the_job_passes_on_the_readers_exit_code(tmp_path):
     work = tmp_path / "w"
     (work / "sim" / "explore" / "interp").mkdir(parents=True)
-    (work / "sim" / "explore" / "interp" / "read_run.sh").write_text('echo "WORK=$WORK"\nexit 3\n')
+    (work / "sim" / "explore" / "interp" / "read_run.sh").write_text(
+        'echo "WORK=$WORK DG=$VLLM_USE_DEEP_GEMM HF=$HF_HOME"\nexit 3\n'
+    )
     proc = subprocess.run([BASH, str(SLURM)], env={"PATH": "/usr/bin:/bin", "WORK": str(work)}, capture_output=True, text=True, timeout=10)
-    assert proc.returncode == 3 and f"WORK={work}" in proc.stdout
+    assert proc.returncode == 3
+    assert f"WORK={work} DG=0 HF={work}/hf-home" in proc.stdout
 
 
 SSH = REC + """for a; do cmd=$a; done
