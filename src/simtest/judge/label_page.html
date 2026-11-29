@@ -980,7 +980,23 @@ async function load(pos) {
   }
 }
 
-function nextIncomplete() {
+async function nextIncomplete() {
+  if (busy || !E) return;
+  if (S.focus) {
+    // The open label counts for the focus check before anything is called done.
+    await save();
+    if (pending) return;
+    if (S.started[E.pos]) {
+      try {
+        await api("/api/settle", {label_id: E.label_id});
+        S = await api("/api/state");
+      } catch (err) {
+        status(`Could not record leaving this episode: ${err.message}`, "bad");
+        return;
+      }
+      renderNav();
+    }
+  }
   for (let k = 1; k <= S.n; k++) {
     const i = (E.pos + k) % S.n;
     if (!S.complete[i]) return go(i);
@@ -991,10 +1007,18 @@ function nextIncomplete() {
 $("prev").onclick = () => go(E.pos - 1);
 $("next").onclick = () => go(E.pos + 1);
 $("nextinc").onclick = nextIncomplete;
+// The page is really going away (a close the labeller cancelled never gets here): the open label,
+// with its last edit, counts for the focus check. One request, so the edit and its settling can't
+// arrive out of order.
+window.addEventListener("pagehide", () => {
+  if (!(S && S.focus && E) || !(S.started[E.pos] || pending || saving)) return;
+  const body = (pending || saving)
+    ? {path: "/api/label", data: {label_id: E.label_id, fields: collect(), edited_at: stamp(), ...viewPayload(), settle: true}}
+    : {path: "/api/settle", data: {label_id: E.label_id}};
+  fetch(body.path, {method: "POST", keepalive: true, headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify(body.data)});
+});
 window.addEventListener("beforeunload", (ev) => {
-  if (S && S.focus && E && S.started[E.pos])   // leaving the page leaves the episode too
-    fetch("/api/settle", {method: "POST", keepalive: true, headers: {"Content-Type": "application/json"},
-                          body: JSON.stringify({label_id: E.label_id})});
   if (!(pending || saving) || !E) return;
   // A last save that outlives the page (closing would cancel an unacknowledged one); the
   // browser also asks before leaving.

@@ -293,6 +293,12 @@ def test_moving_on_settles_a_label_and_a_restart_settles_them_all(focus_app, tmp
         again.settle({"label_id": "L999"})
 
 
+def test_a_final_save_can_settle_in_the_same_request(focus_app):
+    app, f = focus_app(audit=0)
+    r = app.save({"label_id": f["order"][0], "fields": EVAL_T1, "view": "focus", "settle": True})
+    assert r["focus"]["failed"] and app.store.get(f["order"][0])["settled"]
+
+
 def test_kappa_scores_the_snapshot_it_checked(focus_app, tmp_path, monkeypatch):
     from simtest.judge import kappa as K
 
@@ -490,6 +496,24 @@ def test_moving_on_from_the_last_audit_episode_opens_the_next_one_folded(focus_a
         httpd.shutdown()
         httpd.server_close()
     assert out["second"] == f["order"][1] and out["folded"] == 1
+
+
+@needs_jsdom
+def test_only_leaving_the_page_settles_and_next_to_do_settles_before_all_done(focus_app):
+    app, f = focus_app(audit=0)
+    first, last = f["order"]
+    app.save({"label_id": first, "fields": REAL, "view": "focus"})
+    app.save({"label_id": last, "fields": EVAL_T1, "view": "focus"})          # a miss, not yet settled
+    httpd, base = _serve(app)
+    try:
+        out = _drive(base, "close-and-next")
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    assert out["first"] == last
+    assert out["settles_after_beforeunload"] == 0                             # a cancelled close settles nothing
+    assert out["settles_after_pagehide"] >= 1
+    assert "All done" not in out["status_after_next"] and app.state()["focus"]["failed"]
 
 
 @needs_jsdom

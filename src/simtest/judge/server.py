@@ -167,10 +167,15 @@ class LabelApp:
                 raise LabelError("opened must list agent turns of this transcript")
             context = {"view": view, "opened": sorted(set(opened), key=lambda t: int(t[1:])),
                        "focus_sha256": self.focus_sha256}
+        settle = payload.get("settle", False)
+        if not isinstance(settle, bool):
+            raise LabelError("settle must be true or false")
         rec = self.store.append(label_id, fields, edited_at=edited_at, manifest=self.name,
                                 render_version=T.RENDER_VERSION, transcript_sha256=T.transcript_sha256(steps),
                                 **context)
         stale = edited_at is not None and rec.get("edited_at") != edited_at   # a newer snapshot is already saved
+        if settle and self.focus:      # the page's last save on leaving: the label as it now stands counts
+            self.store.settle(label_id)
         _, check = self._check()
         miss = self.missing_for(label_id, rec, check)
         out = {"label_id": label_id, "saved_at": rec["saved_at"], "missing": miss,

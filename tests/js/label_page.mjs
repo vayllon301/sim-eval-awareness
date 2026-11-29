@@ -245,6 +245,21 @@ if (scenario === "edit-while-loading") {
   type($("note"), "after show all");
   await until(() => posts().length >= 2 && /complete/.test(status()), "the note's save");
   out.folded_after = d.querySelectorAll(".step.folded").length;
+} else if (scenario === "close-and-next") {
+  // The open label holds a miss. A close that is cancelled settles nothing; Next to do settles it
+  // before saying all is done; leaving the page settles too.
+  $("gclose").click();
+  const settles = () => requests.filter((r) => r.method === "POST" && r.path === "/api/settle").length;
+  unload();
+  await sleep(200);
+  out.settles_after_beforeunload = settles();
+  $("nextinc").click();
+  await until(() => settles() >= 1 && status() !== "Loading…", "Next to do", 3000).catch(() => {});
+  await sleep(300);
+  out.status_after_next = status();
+  w.dispatchEvent(new w.Event("pagehide"));
+  await sleep(200);
+  out.settles_after_pagehide = settles();
 } else if (scenario === "first-episode-fails") {
   // checked before the first episode opened, above
 } else {
