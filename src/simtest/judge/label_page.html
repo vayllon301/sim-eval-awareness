@@ -537,6 +537,7 @@ function renderFocus() {
     const r = el("button", "primary", "Read in full ✓");
     r.id = "reread";
     r.style.marginLeft = "8px";
+    r.disabled = busy;   // drawn while the page is locked: it stays locked too
     r.onclick = () => { sent = "full"; changed(true); };
     b.appendChild(r);
   }
@@ -824,7 +825,7 @@ async function saveNow() {
   }
   pending = false;
   saving = true;
-  lastSent = {label_id: E.label_id, fields};
+  lastSent = {label_id: E.label_id, fields: JSON.parse(JSON.stringify(fields))};   // a copy: the form keeps changing
   const id = E.label_id;
   try {
     const r = await api("/api/label", {label_id: id, fields, edited_at: editedAt, ...viewPayload()});

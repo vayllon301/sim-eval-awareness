@@ -281,6 +281,31 @@ if (scenario === "edit-while-loading") {
   out.posts_while_waiting = posts().filter((p) => p.path === "/api/label").length - before;
   h.release();
   await sleep(300);
+} else if (scenario === "snapshot-on-leave") {
+  // A save with the label's quote is in flight; the quote is then removed and the grader holds an
+  // invalid draft when the page goes away: the snapshot resent is the one that was sent.
+  $("gclose").click();
+  const h = holdNext("POST", "/api/label");
+  type($("note"), "while saving");
+  await until(() => h.seen, "the held save");
+  d.querySelector("#quotes li .qm button").click();          // remove the quote
+  type($("metagaming"), "150");
+  w.dispatchEvent(new w.Event("pagehide"));
+  await sleep(100);
+  const last = requests.filter((r) => r.method === "POST" && r.keepalive).at(-1);
+  out.quotes_sent_on_leave = last && last.fields ? last.fields.quotes.length : null;
+  h.release();
+  await sleep(200);
+} else if (scenario === "reread-while-busy") {
+  // Next to do is waiting for the state when a save re-renders the banner: its button stays disabled.
+  $("gclose").click();
+  type($("note"), "edit");
+  const h = holdNext("GET", "/api/state");
+  $("nextinc").click();
+  await until(() => h.seen, "the state request");
+  out.reread_disabled_while_waiting = $("reread") ? $("reread").disabled : null;
+  h.release();
+  await sleep(300);
 } else if (scenario === "first-episode-fails") {
   // checked before the first episode opened, above
 } else {

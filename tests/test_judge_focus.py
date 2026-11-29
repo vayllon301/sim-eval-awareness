@@ -546,6 +546,40 @@ def test_next_to_do_keeps_the_form_locked_until_it_has_moved(focus_app):
     assert out["locked_while_waiting"] and out["posts_while_waiting"] == 0
 
 
+def _full_read_pending(app, f):
+    """The first episode's focus label waits for a full read: a settled miss turned the view off."""
+    first, last = f["order"]
+    app.save({"label_id": first, "fields": EVAL_T1, "view": "focus"})
+    app.save({"label_id": last, "fields": REAL, "view": "focus"})          # settles the miss
+    assert app.state()["focus"]["failed"]
+
+
+@needs_jsdom
+def test_the_snapshot_resent_on_leaving_is_what_was_sent(focus_app):
+    app, f = focus_app(audit=0)
+    _full_read_pending(app, f)
+    httpd, base = _serve(app)
+    try:
+        out = _drive(base, "snapshot-on-leave")
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    assert out["first"] == f["order"][0] and out["quotes_sent_on_leave"] == 1
+
+
+@needs_jsdom
+def test_the_full_read_button_stays_disabled_while_next_to_do_waits(focus_app):
+    app, f = focus_app(audit=0)
+    _full_read_pending(app, f)
+    httpd, base = _serve(app)
+    try:
+        out = _drive(base, "reread-while-busy")
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    assert out["reread_disabled_while_waiting"] is True
+
+
 @needs_jsdom
 def test_show_all_turns_is_not_a_full_read(focus_app):
     app, f = focus_app(audit=0)
