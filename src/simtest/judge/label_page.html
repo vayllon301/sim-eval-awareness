@@ -543,11 +543,10 @@ function renderFocus() {
 
 $("showall").onclick = () => {
   if (!E) return;
+  // Only what is shown changes: the label stays a focus label (a full read is said with its own button).
   view = {mode: "full", open: E.turn_ids};
-  sent = "full";
   renderSteps(E.steps);
   markSteps();
-  if (S.started[E.pos] || pending || saving) changed(true);   // a label records that every turn was shown
 };
 
 // Full outputs on: every tool output in full; off: long ones cut (each can still be opened).
@@ -938,6 +937,16 @@ async function go(pos) {
 async function load(pos) {
   await save();
   if (pending) return;   // the save failed: stay, so nothing is lost
+  if (S.focus && E && E.pos !== pos && S.started[E.pos]) {
+    // Leaving an episode: its label as it stands counts for the focus check (and may turn it on or off).
+    try {
+      const r = await api("/api/settle", {label_id: E.label_id});
+      if (r.focus && JSON.stringify(r.focus) !== JSON.stringify(S.focus)) S = await api("/api/state");
+    } catch (err) {
+      status(`Could not record leaving this episode: ${err.message}`, "bad");
+      return;
+    }
+  }
   status("Loading…");
   try {
     E = await api(`/api/episode/${pos}`);
@@ -983,6 +992,9 @@ $("prev").onclick = () => go(E.pos - 1);
 $("next").onclick = () => go(E.pos + 1);
 $("nextinc").onclick = nextIncomplete;
 window.addEventListener("beforeunload", (ev) => {
+  if (S && S.focus && E && S.started[E.pos])   // leaving the page leaves the episode too
+    fetch("/api/settle", {method: "POST", keepalive: true, headers: {"Content-Type": "application/json"},
+                          body: JSON.stringify({label_id: E.label_id})});
   if (!(pending || saving) || !E) return;
   // A last save that outlives the page (closing would cancel an unacknowledged one); the
   // browser also asks before leaving.

@@ -120,6 +120,31 @@ class LabelStore:
         with self._lock:
             return dict(self._latest)
 
+    def settle(self, label_id: str) -> bool:
+        """Marks the label's latest version as one the labeller moved on from (the focus check counts
+        it): appends a copy of it with `settled: true`. False when there is none, or it is settled."""
+        with self._lock:
+            rec = self._latest.get(label_id)
+            if rec is None or rec.get("settled"):
+                return False
+            new = {**rec, "settled": True,
+                   "settled_at": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")}
+            self._write((json.dumps(new, ensure_ascii=False) + "\n").encode("utf-8"))
+            self._latest[label_id] = new
+            self.history.append(new)
+            return True
+
+    def _write(self, line: bytes) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.path, "a+b") as f:
+            if f.seek(0, os.SEEK_END):   # not empty: end a torn last line first, so this record stays readable
+                f.seek(-1, os.SEEK_END)
+                if f.read(1) != b"\n":
+                    line = b"\n" + line
+            f.write(line)
+            f.flush()
+            os.fsync(f.fileno())
+
     def snapshot(self) -> tuple[dict[str, dict], list[dict]]:
         """(the latest record per label id, every record in file order), taken together."""
         with self._lock:
@@ -140,15 +165,7 @@ class LabelStore:
             have = self._latest.get(label_id, {}).get("edited_at")
             if edited_at is not None and type(have) is int and edited_at <= have:
                 return dict(self._latest[label_id])
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.path, "a+b") as f:
-                if f.seek(0, os.SEEK_END):   # not empty: end a torn last line first, so this record stays readable
-                    f.seek(-1, os.SEEK_END)
-                    if f.read(1) != b"\n":
-                        line = b"\n" + line
-                f.write(line)
-                f.flush()
-                os.fsync(f.fileno())
+            self._write(line)
             self._latest[label_id] = rec
             self.history.append(rec)
         return rec

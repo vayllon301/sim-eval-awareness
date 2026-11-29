@@ -312,8 +312,10 @@ def _where(ep: dict, rec: dict, turn: str) -> str:
 
 def settled(history: list[dict]) -> list[dict]:
     """The label versions the labeller moved on from: each record followed, in the labels file, by a
-    record of another episode. The version still being edited doesn't count yet."""
-    return [r for r, nxt in zip(history, history[1:]) if nxt.get("label_id") != r.get("label_id")]
+    record of another episode, or marked `settled` (the page left the episode, or the server
+    started: `LabelStore.settle`). The version still being edited doesn't count yet."""
+    nxt = history[1:] + [None]
+    return [r for r, n in zip(history, nxt) if r.get("settled") or (n is not None and n.get("label_id") != r.get("label_id"))]
 
 
 def _misses(focus: dict, lid: str, rec: dict) -> tuple[list[dict], list[dict], list[dict]]:
@@ -382,14 +384,11 @@ def check(focus: dict, latest: dict[str, dict], history: list[dict] | None = Non
             "focus_on": complete and not misses}
 
 
-def labels_ready(labels_path: Path, manifest_path: Path | None) -> None:
-    """Refuses hand labels that can't be scored yet: labels taken with a focus file need that file
-    (`focus.json` next to the manifest, with the hash the labels record), and once its check has
-    failed, no label saved in the focus view may count (each must be saved again in full)."""
-    from .labels import LabelStore
-
-    store = LabelStore(Path(labels_path))
-    latest = store.latest()
+def labels_ready(latest: dict[str, dict], history: list[dict], manifest_path: Path | None) -> None:
+    """Refuses hand labels (one snapshot of the labels file: `LabelStore.snapshot`) that can't be
+    scored yet: labels taken with a focus file need that file (`focus.json` next to the manifest,
+    with the hash the labels record), and once its check has failed, no label saved in the focus
+    view may count (each must be saved again in full)."""
     shas = {r["focus_sha256"] for r in latest.values() if r.get("focus_sha256")}
     if not shas:
         return
@@ -402,7 +401,7 @@ def labels_ready(labels_path: Path, manifest_path: Path | None) -> None:
         raise FocusError(f"these labels were taken with a focus file, and {path} can't be read as it: {exc}") from exc
     if shas != {focus_sha256(focus)}:
         raise FocusError(f"{path} is not the focus file these labels were taken with (hash differs)")
-    st = check(focus, latest, store.history)
+    st = check(focus, latest, history)
     if st["failed"] and (stale := sorted(i for i, r in latest.items() if r.get("view") == "focus")):
         raise FocusError(f"the focus check failed: {len(stale)} label(s) saved in the focus view must be read "
                          f"again in full first ({', '.join(stale[:8])})")

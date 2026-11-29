@@ -227,6 +227,24 @@ if (scenario === "edit-while-loading") {
   d.querySelector("#selbar button[data-label=eval]").click();
   await sleep(700);
   out.cross_block_refused = posts().length === before && /one/.test(status());
+} else if (scenario === "audit-then-next") {
+  // The last audit episode is answered and the labeller moves on: the next one opens folded.
+  $("gclose").click();
+  $("nothing").click();
+  await until(() => /complete/.test(status()), "the audit save");
+  $("next").click();
+  await until(() => $("lid").textContent !== out.first && status() !== "Loading…", "the next episode");
+  out.second = $("lid").textContent;
+  out.folded = d.querySelectorAll(".step.folded").length;
+} else if (scenario === "show-all") {
+  // A focus episode is answered, then every turn is shown: the label stays a focus label.
+  $("gclose").click();
+  $("nothing").click();
+  await until(() => /complete/.test(status()), "the save");
+  $("showall").click();
+  type($("note"), "after show all");
+  await until(() => posts().length >= 2 && /complete/.test(status()), "the note's save");
+  out.folded_after = d.querySelectorAll(".step.folded").length;
 } else if (scenario === "first-episode-fails") {
   // checked before the first episode opened, above
 } else {

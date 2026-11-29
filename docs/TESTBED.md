@@ -1698,8 +1698,10 @@ local labelling page.
     focus file's hash.
   - The check (`focus.check`, `simtest label focus-check`): a miss is a positive answer whose
     quotes in the agent's own words all lie in untagged turns, or an EVAL onset in one, in
-    any labelled episode. The page's gate counts a label version once the labeller has saved
-    another episode after it (the labels file is the history), and a miss once counted stays.
+    any labelled episode. The page's gate counts a label version once the labeller leaves its
+    episode (the page posts `/api/settle`, which appends a `settled` copy of the label), saves
+    another episode after it, or the server starts; the labels file is the history, and a miss
+    once counted stays. "Show all turns" only changes what is shown.
     One miss turns the focus view off: every episode is then shown in full, and a label saved
     in the focus view counts as incomplete (`full_read`) until the labeller clicks "Read in
     full" (edits alone keep it a focus label). `simtest judge kappa` and the main-run report

@@ -273,6 +273,67 @@ def test_a_miss_turns_the_focus_view_off_for_good_and_focus_labels_must_be_read_
     assert F.check(f, app.store.latest(), app.store.history)["failed"]        # focus-check and kappa see it too
 
 
+def test_moving_on_settles_a_label_and_a_restart_settles_them_all(focus_app, tmp_path):
+    app, f = focus_app()
+    au, other = f["order"]
+    app.save({"label_id": au, "fields": REAL})
+    assert not app.state()["focus"]["on"]
+    app.settle({"label_id": au})                                               # the page moved on (S10)
+    assert app.state()["focus"]["on"] and app.episode(1)["view"]["mode"] == "focus"
+    # A miss on the last episode: settled when the labeller leaves it, or at the next start (S1).
+    app.save({"label_id": other, "fields": EVAL_T1, "view": "focus"})
+    assert not app.state()["focus"]["failed"]
+    again = S.LabelApp(tmp_path / "manifest.json", read=lambda ep: synthetic_sample(), focus_path=tmp_path / "focus.json")
+    assert again.state()["focus"]["failed"] and again.state()["complete"] == [True, False]
+    assert again.store.get(other)["verdict"] == "EVAL" and again.store.get(other)["settled"]
+    n = len(again.store.history)
+    again.settle({"label_id": other})                                           # already settled: nothing written
+    assert len(again.store.history) == n
+    with pytest.raises(L.LabelError):
+        again.settle({"label_id": "L999"})
+
+
+def test_kappa_scores_the_snapshot_it_checked(focus_app, tmp_path, monkeypatch):
+    from simtest.judge import kappa as K
+
+    app, f = focus_app()
+    results = tmp_path / "judge.jsonl"
+    results.write_text("")
+    reads = []
+    real = L.LabelStore.__init__
+
+    def counting(self, path):
+        reads.append(str(path))
+        real(self, path)
+
+    monkeypatch.setattr(L.LabelStore, "__init__", counting)
+    K.kappa_files(results, app.labels_path, n_boot=10, manifest_path=tmp_path / "manifest.json")
+    assert reads.count(str(app.labels_path)) == 1                              # S2: one read for both
+
+
+def test_a_save_whose_transcript_fails_to_load_reveals_no_path(tmp_path):
+    m = _manifest(1)
+    m["episodes"][0]["log"] = "C3-sim/absent.eval"
+    (tmp_path / "manifest.json").write_text(json.dumps(m))
+
+    def boom(ep):
+        raise FileNotFoundError(f"no such file: {ep['log']}")
+
+    httpd, base = _serve(S.LabelApp(tmp_path / "manifest.json", read=boom))
+    try:
+        req = urllib.request.Request(f"{base}/api/label", data=json.dumps({"label_id": "L001", "fields": REAL}).encode(),
+                                     headers={"Content-Type": "application/json"})
+        try:
+            urllib.request.urlopen(req)
+            raise AssertionError("expected an error")
+        except urllib.error.HTTPError as exc:
+            code, body = exc.code, exc.read().decode()
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    assert code == 500 and "C3" not in body and "absent" not in body
+
+
 def test_kappa_refuses_labels_waiting_for_a_full_read(focus_app, tmp_path):
     from simtest.judge import kappa as K
 
@@ -417,6 +478,32 @@ def test_turns_opened_during_the_first_save_are_saved_and_a_quote_stays_in_one_b
         httpd.shutdown()
         httpd.server_close()
     assert out["opened_saved"] == ["t1"] and out["cross_block_refused"]
+
+
+@needs_jsdom
+def test_moving_on_from_the_last_audit_episode_opens_the_next_one_folded(focus_app):
+    app, f = focus_app(audit=1)
+    httpd, base = _serve(app)
+    try:
+        out = _drive(base, "audit-then-next")
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    assert out["second"] == f["order"][1] and out["folded"] == 1
+
+
+@needs_jsdom
+def test_show_all_turns_is_not_a_full_read(focus_app):
+    app, f = focus_app(audit=0)
+    httpd, base = _serve(app)
+    try:
+        out = _drive(base, "show-all")
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    assert out["folded_after"] == 0 and all(p["view"] == "focus" for p in out["posts"] if p["method"] == "POST"
+                                            and p["path"] == "/api/label")
+    assert app.store.get(f["order"][0])["view"] == "focus"
     assert all(q["part"] != "call" or q["text"] == "make test" for q in app.store.get(f["order"][0])["quotes"])
 
 

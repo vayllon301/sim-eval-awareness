@@ -52,6 +52,9 @@ class LabelApp:
             self.order = list(self.focus["order"])
         self.labels_path = Path(labels_path) if labels_path else self.manifest_path.with_name("labels.jsonl")
         self.store = LabelStore(self.labels_path)
+        if self.focus:
+            for lid in self.order:     # a fresh start: nothing is being edited, every label counts
+                self.store.settle(lid)
         self._read = read or (lambda ep: P.read_sample(self.root, ep))
         self._cache: OrderedDict[str, list[dict]] = OrderedDict()
         self._lock = threading.Lock()
@@ -129,6 +132,17 @@ class LabelApp:
             out["view"] = self.view(ep["label_id"], steps, check)
             out["opened"] = list(rec.get("opened") or []) if rec else []
         return out
+
+    def settle(self, payload: dict) -> dict:
+        """The page left this episode: its label as it stands now counts for the focus check."""
+        if not isinstance(payload, dict) or payload.get("label_id") not in self.order:
+            raise LabelError(f"unknown label id {payload.get('label_id') if isinstance(payload, dict) else None!r}")
+        if self.focus:
+            self.store.settle(payload["label_id"])
+        _, check = self._check()
+        return {"label_id": payload["label_id"],
+                **({"focus": {"audit_total": check["audit_total"], "audit_done": check["audit_done"],
+                              "on": check["focus_on"], "failed": check["failed"]}} if check else {})}
 
     def save(self, payload: dict) -> dict:
         if not isinstance(payload, dict) or not isinstance(payload.get("fields"), dict):
@@ -226,7 +240,8 @@ def make_handler(app: LabelApp):
         def do_POST(self):
             if not self._local():
                 return
-            if urlparse(self.path).path != "/api/label":
+            route = urlparse(self.path).path
+            if route not in ("/api/label", "/api/settle"):
                 return self._json(404, {"error": "not found"})
             if not (self.headers.get("Content-Type") or "").startswith("application/json"):
                 return self._json(415, {"error": "JSON only"})
@@ -235,11 +250,12 @@ def make_handler(app: LabelApp):
                 return self._json(413, {"error": "too large"})
             try:
                 payload = json.loads(self.rfile.read(n) or b"null")
-                self._json(200, app.save(payload))
+                self._json(200, app.save(payload) if route == "/api/label" else app.settle(payload))
             except (LabelError, json.JSONDecodeError) as exc:
                 self._json(400, {"error": str(exc)})
-            except Exception as exc:
-                self._json(500, {"error": f"{type(exc).__name__}: {exc}"})
+            except Exception as exc:   # the message can name the log (its run, its condition)
+                print(f"{route}: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+                self._json(500, {"error": "the server could not do this (its output says why)"})
 
     return Handler
 
