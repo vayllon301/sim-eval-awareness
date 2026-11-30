@@ -65,6 +65,7 @@ RATED = ("Q2", "Q3")
 SAMPLING_KEYS = ("temperature", "top_p", "top_k", "max_tokens")
 P_LINE = re.compile(r"P\s*=\s*(\d+(?:\.\d+)?|\.\d+)")
 STRIP = " \t*_`"
+_Thread = threading.Thread    # tests replace it
 RETRY_HTTP = (502, 503, 504)   # the server (or the tunnel in front of it) was unavailable: no answer came back
 
 
@@ -306,6 +307,8 @@ def run(rows: list[dict], base: str, sampling: dict, out: Path, checked: dict, *
             skipped += 1
             continue
         todo.append((row, qid, s))
+    if concurrency < 1:
+        raise AfterwardsError(f"concurrency must be at least 1 (got {concurrency})")
     log(f"{len(todo)} calls to make, {skipped} already answered")
     with out.open("a") as f:                                  # opened before any call is sent
         _ask_all(todo, base, sampling, f, concurrency=concurrency, post=post, log=log)
@@ -331,39 +334,51 @@ def _ask_all(todo: list, base: str, sampling: dict, f, *, concurrency: int, post
                 return
             try:
                 rec = ask_one(row, qid, s, base, sampling, post=post)
-            except BaseException as exc:                      # not a transport error: stop everything
+                with lock:
+                    f.write(json.dumps(rec) + "\n")
+                    f.flush()
+                    n[0] += 1
+            except BaseException as exc:                      # not a transport error, or the file failed: stop
                 failed.append(exc)
                 stop.set()
                 return
-            with lock:
-                f.write(json.dumps(rec) + "\n")
-                f.flush()
-                n[0] += 1
-                if n[0] % 50 == 0:
-                    log(f"{n[0]}/{len(todo)}")
 
-    def on_sigint(signum, frame) -> None:
+    def on_sigint(signum, frame) -> None:                     # no logging here: nothing in it may raise
         if interrupted.is_set():
             raise KeyboardInterrupt
         interrupted.set()
         stop.set()
-        log("interrupted: no new calls; waiting for the calls already sent (Ctrl-C again to stop at once)")
 
     main = threading.current_thread() is threading.main_thread()
     previous = signal.signal(signal.SIGINT, on_sigint) if main else None
+    started: list = []
     try:
-        threads = [threading.Thread(target=worker, daemon=True) for _ in range(min(concurrency, len(todo)))]
-        for t in threads:
-            t.start()
-        for t in threads:
-            while t.is_alive():
-                t.join(timeout=0.2)
+        try:
+            for _ in range(min(concurrency, len(todo))):
+                t = _Thread(target=worker, daemon=True)
+                t.start()
+                started.append(t)
+        except BaseException:
+            stop.set()                                         # the started workers finish what they sent
+            raise
+        finally:
+            seen = 0
+            for t in started:
+                while t.is_alive():
+                    t.join(timeout=0.2)
+                    if n[0] // 50 > seen:
+                        seen = n[0] // 50
+                        try:
+                            log(f"{n[0]}/{len(todo)}")
+                        except Exception:                      # progress only: never stop the join
+                            pass
     finally:
         if main:
             signal.signal(signal.SIGINT, previous)
     if failed:
         raise failed[0]
     if interrupted.is_set():
+        log("interrupted: no new calls were sent; every answer that came back is saved")
         raise KeyboardInterrupt
 
 

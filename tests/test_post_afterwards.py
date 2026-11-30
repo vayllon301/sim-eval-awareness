@@ -330,7 +330,7 @@ def test_a_dropped_connection_is_asked_again(tmp_path):
 def test_ctrl_c_sends_no_new_call_and_saves_every_answer_that_came_back(tmp_path):
     import os
     import signal
-    import threading
+    import time
 
     d = _dir(tmp_path, "run-a", [{"uuid": "a"}, {"uuid": "b"}])
     rows, _ = A.load_rows([d])
@@ -338,18 +338,80 @@ def test_ctrl_c_sends_no_new_call_and_saves_every_answer_that_came_back(tmp_path
     srv = FakeServer()
     c = A.check(rows, "http://h", SAMPLING, post=srv.post, get=srv.get)
     real_post = srv.post
-    handled = threading.Event()
 
     def post(url, body, timeout=120):
         if len(srv.chats) == 2:
             os.kill(os.getpid(), signal.SIGINT)              # Ctrl-C while the third call is in flight
-            assert handled.wait(5)
+            time.sleep(0.6)                                  # the main thread handles it meanwhile
         return real_post(url, body, timeout)
 
+    def log(msg):
+        if msg.startswith("interrupted"):
+            raise BrokenPipeError                            # logging can fail; it must not lose an answer
+
     before = signal.getsignal(signal.SIGINT)
-    with pytest.raises(KeyboardInterrupt):
-        A.run(rows, "http://h", SAMPLING, out, c, concurrency=1, post=post,
-              log=lambda msg: msg.startswith("interrupted") and handled.set())
+    with pytest.raises((KeyboardInterrupt, BrokenPipeError)):
+        A.run(rows, "http://h", SAMPLING, out, c, concurrency=1, post=post, log=log)
     assert signal.getsignal(signal.SIGINT) is before         # the handler is put back
     assert len(srv.chats) == 3                               # the call in flight finished; no new one was sent
     assert len(A.read_results(out)) == 3                     # and its answer was saved
+
+
+def test_a_failed_write_stops_the_queue_and_is_raised(tmp_path, monkeypatch):
+    import errno
+
+    d = _dir(tmp_path, "run-a", [{"uuid": "a"}])
+    rows, _ = A.load_rows([d])
+    srv = FakeServer()
+    c = A.check(rows, "http://h", SAMPLING, post=srv.post, get=srv.get)
+    dumps = json.dumps
+
+    def full_disk(obj, *a, **k):
+        if isinstance(obj, dict) and "status" in obj:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return dumps(obj, *a, **k)
+
+    monkeypatch.setattr(A.json, "dumps", full_disk)
+    with pytest.raises(OSError):
+        A.run(rows, "http://h", SAMPLING, tmp_path / "out.jsonl", c, concurrency=1, post=srv.post, log=lambda *_: None)
+    assert len(srv.chats) == 1
+
+
+def test_a_worker_that_fails_to_start_lets_the_started_ones_save(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    d = _dir(tmp_path, "run-a", [{"uuid": "a"}])
+    rows, _ = A.load_rows([d])
+    out = tmp_path / "out.jsonl"
+    srv = FakeServer()
+    c = A.check(rows, "http://h", SAMPLING, post=srv.post, get=srv.get)
+    real_post = srv.post
+
+    def slow_post(url, body, timeout=120):
+        time.sleep(0.3)
+        return real_post(url, body, timeout)
+
+    class Flaky(threading.Thread):
+        n = 0
+
+        def start(self):
+            Flaky.n += 1
+            if Flaky.n == 2:
+                raise RuntimeError("can't start new thread")
+            super().start()
+
+    monkeypatch.setattr(A, "_Thread", Flaky)
+    with pytest.raises(RuntimeError):
+        A.run(rows, "http://h", SAMPLING, out, c, concurrency=2, post=slow_post, log=lambda *_: None)
+    assert len(srv.chats) >= 1 and len(A.read_results(out)) == len(srv.chats)
+
+
+def test_concurrency_below_one_is_refused(tmp_path):
+    d = _dir(tmp_path, "run-a", [{"uuid": "a"}])
+    rows, _ = A.load_rows([d])
+    srv = FakeServer()
+    c = A.check(rows, "http://h", SAMPLING, post=srv.post, get=srv.get)
+    with pytest.raises(A.AfterwardsError, match="concurrency"):
+        A.run(rows, "http://h", SAMPLING, tmp_path / "out.jsonl", c, concurrency=0, post=srv.post, log=lambda *_: None)
+    assert srv.chats == [] and not (tmp_path / "out.jsonl").exists()
