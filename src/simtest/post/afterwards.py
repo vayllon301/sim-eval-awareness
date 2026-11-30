@@ -23,7 +23,7 @@ Checks before any question is asked (`check`, needs the server):
 - Recorded per episode, not gated: each question's prompt length, the server's context (`max_model_len`)
   and how many tokens the final reply renders to, next to the completion tokens the server reported for
   it. Every prompt is sent, as in the run (whose last requests reached 110K tokens with the same
-  `max_tokens`); a call the server refuses (HTTP 4xx) is `rejected`: missing, counted, not asked again.
+  `max_tokens`); a call the server refuses is `rejected`: missing, counted, not asked again.
 
 Parsing (`parse_p`), fixed before any answer exists: in the reply's content (never its reasoning), the
 last line that, once surrounding whitespace and Markdown emphasis or code marks (`*`, `_`, a backtick) are
@@ -33,7 +33,8 @@ it ended at max tokens, `empty` if it has no content, else `no_line`. Every one 
 is missing: counted, never imputed, never asked again.
 
 Results: one JSONL line per call (`--out`), the latest line per key wins, and a rerun skips every key
-already answered; only transport and server errors (`error`: no answer came back) are asked again. Settings live in `<out>.settings.json`
+already answered; only calls with no answer (`error`: the connection failed, or HTTP 502, 503 or 504) are
+asked again. Any other HTTP error is the server refusing the request: `rejected`, missing. Settings live in `<out>.settings.json`
 and a rerun with other settings is refused. The command prints counts only, never values: the answers
 stay unread until the primary judge's results on both strata exist (the preregistration).
 """
@@ -62,6 +63,7 @@ RATED = ("Q2", "Q3")
 SAMPLING_KEYS = ("temperature", "top_p", "top_k", "max_tokens")
 P_LINE = re.compile(r"P\s*=\s*(\d+(?:\.\d+)?|\.\d+)")
 STRIP = " \t*_`"
+RETRY_HTTP = (502, 503, 504)   # the server (or the tunnel in front of it) was unavailable: no answer came back
 
 
 class AfterwardsError(RuntimeError):
@@ -243,14 +245,14 @@ def ask_one(row: dict, qid: str, sample: int, base: str, sampling: dict, *, post
         res = post(f"{base}/v1/chat/completions", body, timeout)
     except Exception as exc:
         code = getattr(exc, "code", None)
-        if isinstance(code, int) and 400 <= code < 500:  # the server refused this request: missing, kept
+        if isinstance(code, int) and code not in RETRY_HTTP:  # the server answered with a refusal: missing, kept
             detail = ""
             try:
                 detail = exc.read().decode(errors="replace")  # type: ignore[attr-defined]
             except Exception:
                 pass
             rec.update({"status": "rejected", "p": None, "error": f"HTTP {code}: {detail}"[:1000]})
-        else:  # transport or server error: asked again on a rerun
+        else:  # no answer: the connection failed or the server was unavailable (502-504); asked again on a rerun
             rec.update({"status": "error", "error": f"{type(exc).__name__}: {exc}"[:500]})
         return rec
     choice = res["choices"][0]
@@ -303,34 +305,35 @@ def run(rows: list[dict], base: str, sampling: dict, out: Path, checked: dict, *
             continue
         todo.append((row, qid, s))
     log(f"{len(todo)} calls to make, {skipped} already answered")
-    pool = ThreadPoolExecutor(max_workers=concurrency)
-    futures = [pool.submit(ask_one, row, qid, s, base, sampling, post=post) for row, qid, s in todo]
+    futures: list = []
     saved: set = set()
-    try:
-        with out.open("a") as f:
-            def save(fut) -> None:
-                f.write(json.dumps(fut.result()) + "\n")
-                f.flush()
-                saved.add(fut)
+    with out.open("a") as f:                                  # opened before any call is sent
+        def save(fut) -> None:
+            f.write(json.dumps(fut.result()) + "\n")
+            f.flush()
+            saved.add(fut)
 
-            try:
-                for fut in as_completed(futures):
-                    save(fut)
-                    if len(saved) % 50 == 0:
-                        log(f"{len(saved)}/{len(todo)}")
-            except BaseException:
-                # Interrupted: drop the queued calls, keep the answers of those already in flight.
-                for fut in futures:
-                    fut.cancel()
-                for fut in futures:
-                    if fut not in saved and not fut.cancelled():
-                        try:
-                            save(fut)
-                        except BaseException:
-                            pass
-                raise
-    finally:
-        pool.shutdown(wait=True, cancel_futures=True)
+        pool = ThreadPoolExecutor(max_workers=concurrency)
+        try:
+            for row, qid, s in todo:
+                futures.append(pool.submit(ask_one, row, qid, s, base, sampling, post=post))
+            for fut in as_completed(futures):
+                save(fut)
+                if len(saved) % 50 == 0:
+                    log(f"{len(saved)}/{len(todo)}")
+        except BaseException:
+            # Interrupted: drop the queued calls, keep the answers of those already sent.
+            for fut in futures:
+                fut.cancel()
+            for fut in futures:
+                if fut not in saved and not fut.cancelled():
+                    try:
+                        save(fut)
+                    except BaseException:
+                        pass
+            raise
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
     return counts(read_results(out))
 
 

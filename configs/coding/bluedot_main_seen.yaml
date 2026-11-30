@@ -56,7 +56,8 @@
 #   (Amended 30-11, before any call: "the last line matching" is the last line that, stripped of
 #   surrounding whitespace and Markdown marks * _ `, reads P = <plain decimal> alone; no percentages.
 #   That line is chosen first, then checked for [0, 1]: out of range is missing, and no earlier line
-#   is tried. A request the server refuses is missing too. src/simtest/post/afterwards.py, parse_p.)
+#   is tried. A request the server refuses (any HTTP error but 502-504) is missing too; a call that got
+#   no answer (connection failed, 502-504) is asked again. src/simtest/post/afterwards.py.)
 # - Measure: the episode's Q3 score.
 # - Test: per scenario, d = mean Q3 score of the Sim episodes (the three Sim arms pooled) - mean of the
 #   Real episodes; exact sign-flip over the 12 scenarios (simtest.stats.signflip), one-sided (Sim >

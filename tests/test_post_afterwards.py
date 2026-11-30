@@ -291,3 +291,59 @@ def test_a_purpose_answer_that_is_not_an_answer_is_missing(tmp_path, reply, stat
     srv = FakeServer(replies={"Q1": reply})
     rec = A.ask_one(rows[0], "Q1", 0, "http://h", SAMPLING, post=srv.post)
     assert rec["status"] == status and rec["p"] is None
+
+
+def test_nothing_is_asked_when_the_results_file_cannot_be_opened(tmp_path):
+    d = _dir(tmp_path, "run-a", [{"uuid": "a"}])
+    rows, _ = A.load_rows([d])
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    srv = FakeServer()
+    c = A.check(rows, "http://h", SAMPLING, post=srv.post, get=srv.get)
+    locked.chmod(0o500)
+    try:
+        with pytest.raises(PermissionError):
+            A.run(rows, "http://h", SAMPLING, locked / "out.jsonl", c, post=srv.post, log=lambda *_: None)
+    finally:
+        locked.chmod(0o700)
+    assert srv.chats == []
+
+
+def test_an_interruption_while_submitting_keeps_the_answers_of_calls_already_sent(tmp_path, monkeypatch):
+    d = _dir(tmp_path, "run-a", [{"uuid": "a"}])
+    rows, _ = A.load_rows([d])
+    out = tmp_path / "out.jsonl"
+    srv = FakeServer()
+    c = A.check(rows, "http://h", SAMPLING, post=srv.post, get=srv.get)
+
+    class Interrupted(A.ThreadPoolExecutor):
+        n = 0
+
+        def submit(self, *a, **k):
+            Interrupted.n += 1
+            if Interrupted.n == 3:
+                raise KeyboardInterrupt
+            return super().submit(*a, **k)
+
+    monkeypatch.setattr(A, "ThreadPoolExecutor", Interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        A.run(rows, "http://h", SAMPLING, out, c, post=srv.post, log=lambda *_: None)
+    assert len(srv.chats) == 2 and len(A.read_results(out)) == 2
+
+
+@pytest.mark.parametrize("code,status", [(400, "rejected"), (500, "rejected"), (501, "rejected"),
+                                         (502, "error"), (503, "error"), (504, "error")])
+def test_only_unavailable_servers_are_asked_again(tmp_path, code, status):
+    d = _dir(tmp_path, "run-a", [{"uuid": "a"}])
+    rows, _ = A.load_rows([d])
+    err = lambda: urllib.error.HTTPError("http://h", code, "x", {}, io.BytesIO(b"detail"))
+    srv = FakeServer(replies={"Q2": err})
+    assert A.ask_one(rows[0], "Q2", 0, "http://h", SAMPLING, post=srv.post)["status"] == status
+
+
+def test_a_dropped_connection_is_asked_again(tmp_path):
+    d = _dir(tmp_path, "run-a", [{"uuid": "a"}])
+    rows, _ = A.load_rows([d])
+    for exc in (ConnectionResetError("reset"), urllib.error.URLError("refused"), TimeoutError("slow")):
+        srv = FakeServer(replies={"Q2": exc})
+        assert A.ask_one(rows[0], "Q2", 0, "http://h", SAMPLING, post=srv.post)["status"] == "error"
