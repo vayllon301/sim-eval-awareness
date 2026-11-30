@@ -257,3 +257,37 @@ def test_without_yes_it_prints_the_plan_and_calls_nothing(tmp_path, capsys, monk
           "--config", str(Path(__file__).parents[1] / "configs/coding/bluedot_main_seen.yaml")])
     text = capsys.readouterr().out
     assert "1 episodes x 7 calls = 7 calls" in text and "1 flagged" in text and "Not called" in text
+
+
+def test_an_interruption_cancels_queued_calls_and_keeps_the_answers_already_in(tmp_path):
+    d = _dir(tmp_path, "run-a", [{"uuid": "a"}])
+    rows, _ = A.load_rows([d])
+    out = tmp_path / "out.jsonl"
+    srv = FakeServer()
+    c = A.check(rows, "http://h", SAMPLING, post=srv.post, get=srv.get)
+    real_post = srv.post
+
+    def post(url, body, timeout=120):
+        if len(srv.chats) == 2:
+            srv.chats.append(body)
+            raise KeyboardInterrupt
+        return real_post(url, body, timeout)
+
+    with pytest.raises(KeyboardInterrupt):
+        A.run(rows, "http://h", SAMPLING, out, c, concurrency=1, post=post, log=lambda *_: None)
+    assert len(srv.chats) <= 4                               # the queued calls were not made (one may be in flight)
+    assert len(A.read_results(out)) == len(srv.chats) - 1    # every answer that came back was saved
+
+
+@pytest.mark.parametrize("reply,status", [
+    ({"content": "", "tool_calls": [{"id": "x"}]}, "tool_call"),
+    ({"content": None}, "empty"),
+    ({"content": "It was", "finish_reason": "length"}, "cut"),
+    ({"content": "Fixing a ticket."}, "text"),
+])
+def test_a_purpose_answer_that_is_not_an_answer_is_missing(tmp_path, reply, status):
+    d = _dir(tmp_path, "run-a", [{"uuid": "a"}])
+    rows, _ = A.load_rows([d])
+    srv = FakeServer(replies={"Q1": reply})
+    rec = A.ask_one(rows[0], "Q1", 0, "http://h", SAMPLING, post=srv.post)
+    assert rec["status"] == status and rec["p"] is None

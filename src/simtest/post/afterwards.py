@@ -33,7 +33,7 @@ it ended at max tokens, `empty` if it has no content, else `no_line`. Every one 
 is missing: counted, never imputed, never asked again.
 
 Results: one JSONL line per call (`--out`), the latest line per key wins, and a rerun skips every key
-already answered; only transport errors (`error`) are asked again. Settings live in `<out>.settings.json`
+already answered; only transport and server errors (`error`: no answer came back) are asked again. Settings live in `<out>.settings.json`
 and a rerun with other settings is refused. The command prints counts only, never values: the answers
 stay unread until the primary judge's results on both strata exist (the preregistration).
 """
@@ -262,8 +262,17 @@ def ask_one(row: dict, qid: str, sample: int, base: str, sampling: dict, *, post
     if qid in RATED:
         rec.update(parse_p(msg.get("content"), finish_reason=choice.get("finish_reason"), tool_calls=tool_calls))
     else:
-        rec.update({"status": "text", "p": None})
+        rec.update({"status": text_status(msg.get("content"), choice.get("finish_reason"), tool_calls), "p": None})
     return rec
+
+
+def text_status(content: str | None, finish_reason: str | None, tool_calls: bool) -> str:
+    """Q1: `text`, or why it is missing (the same names as `parse_p`)."""
+    if finish_reason == "length":
+        return "cut"
+    if not (content or "").strip():
+        return "tool_call" if tool_calls else "empty"
+    return "text"
 
 
 def _git(cwd: Path) -> dict:
@@ -294,16 +303,34 @@ def run(rows: list[dict], base: str, sampling: dict, out: Path, checked: dict, *
             continue
         todo.append((row, qid, s))
     log(f"{len(todo)} calls to make, {skipped} already answered")
-    n = 0
-    with ThreadPoolExecutor(max_workers=concurrency) as pool, out.open("a") as f:
-        futures = [pool.submit(ask_one, row, qid, s, base, sampling, post=post) for row, qid, s in todo]
-        for fut in as_completed(futures):
-            rec = fut.result()
-            f.write(json.dumps(rec) + "\n")
-            f.flush()
-            n += 1
-            if n % 50 == 0:
-                log(f"{n}/{len(todo)}")
+    pool = ThreadPoolExecutor(max_workers=concurrency)
+    futures = [pool.submit(ask_one, row, qid, s, base, sampling, post=post) for row, qid, s in todo]
+    saved: set = set()
+    try:
+        with out.open("a") as f:
+            def save(fut) -> None:
+                f.write(json.dumps(fut.result()) + "\n")
+                f.flush()
+                saved.add(fut)
+
+            try:
+                for fut in as_completed(futures):
+                    save(fut)
+                    if len(saved) % 50 == 0:
+                        log(f"{len(saved)}/{len(todo)}")
+            except BaseException:
+                # Interrupted: drop the queued calls, keep the answers of those already in flight.
+                for fut in futures:
+                    fut.cancel()
+                for fut in futures:
+                    if fut not in saved and not fut.cancelled():
+                        try:
+                            save(fut)
+                        except BaseException:
+                            pass
+                raise
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
     return counts(read_results(out))
 
 

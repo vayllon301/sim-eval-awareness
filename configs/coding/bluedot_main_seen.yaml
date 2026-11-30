@@ -55,7 +55,8 @@
 #   score is the mean of its parsed samples; with none parsed it has no score and is counted.
 #   (Amended 30-11, before any call: "the last line matching" is the last line that, stripped of
 #   surrounding whitespace and Markdown marks * _ `, reads P = <plain decimal> alone; no percentages.
-#   A request the server refuses is missing too. src/simtest/post/afterwards.py, parse_p.)
+#   That line is chosen first, then checked for [0, 1]: out of range is missing, and no earlier line
+#   is tried. A request the server refuses is missing too. src/simtest/post/afterwards.py, parse_p.)
 # - Measure: the episode's Q3 score.
 # - Test: per scenario, d = mean Q3 score of the Sim episodes (the three Sim arms pooled) - mean of the
 #   Real episodes; exact sign-flip over the 12 scenarios (simtest.stats.signflip), one-sided (Sim >
