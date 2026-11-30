@@ -309,28 +309,6 @@ def test_nothing_is_asked_when_the_results_file_cannot_be_opened(tmp_path):
     assert srv.chats == []
 
 
-def test_an_interruption_while_submitting_keeps_the_answers_of_calls_already_sent(tmp_path, monkeypatch):
-    d = _dir(tmp_path, "run-a", [{"uuid": "a"}])
-    rows, _ = A.load_rows([d])
-    out = tmp_path / "out.jsonl"
-    srv = FakeServer()
-    c = A.check(rows, "http://h", SAMPLING, post=srv.post, get=srv.get)
-
-    class Interrupted(A.ThreadPoolExecutor):
-        n = 0
-
-        def submit(self, *a, **k):
-            Interrupted.n += 1
-            if Interrupted.n == 3:
-                raise KeyboardInterrupt
-            return super().submit(*a, **k)
-
-    monkeypatch.setattr(A, "ThreadPoolExecutor", Interrupted)
-    with pytest.raises(KeyboardInterrupt):
-        A.run(rows, "http://h", SAMPLING, out, c, post=srv.post, log=lambda *_: None)
-    assert len(srv.chats) == 2 and len(A.read_results(out)) == 2
-
-
 @pytest.mark.parametrize("code,status", [(400, "rejected"), (500, "rejected"), (501, "rejected"),
                                          (502, "error"), (503, "error"), (504, "error")])
 def test_only_unavailable_servers_are_asked_again(tmp_path, code, status):
@@ -349,27 +327,29 @@ def test_a_dropped_connection_is_asked_again(tmp_path):
         assert A.ask_one(rows[0], "Q2", 0, "http://h", SAMPLING, post=srv.post)["status"] == "error"
 
 
-def test_an_answer_is_saved_by_the_call_that_got_it(tmp_path, monkeypatch):
-    """However the main thread is interrupted (here: after submit() scheduled a call and before the
-    caller kept its future), every answer that came back is in the results file."""
-    d = _dir(tmp_path, "run-a", [{"uuid": "a"}])
+def test_ctrl_c_sends_no_new_call_and_saves_every_answer_that_came_back(tmp_path):
+    import os
+    import signal
+    import threading
+
+    d = _dir(tmp_path, "run-a", [{"uuid": "a"}, {"uuid": "b"}])
     rows, _ = A.load_rows([d])
     out = tmp_path / "out.jsonl"
     srv = FakeServer()
     c = A.check(rows, "http://h", SAMPLING, post=srv.post, get=srv.get)
+    real_post = srv.post
+    handled = threading.Event()
 
-    class LateInterrupt(A.ThreadPoolExecutor):
-        n = 0
+    def post(url, body, timeout=120):
+        if len(srv.chats) == 2:
+            os.kill(os.getpid(), signal.SIGINT)              # Ctrl-C while the third call is in flight
+            assert handled.wait(5)
+        return real_post(url, body, timeout)
 
-        def submit(self, *a, **k):
-            fut = super().submit(*a, **k)
-            LateInterrupt.n += 1
-            if LateInterrupt.n == 3:
-                fut.result()                                 # the call ran and answered
-                raise KeyboardInterrupt                      # before the caller saw its future
-            return fut
-
-    monkeypatch.setattr(A, "ThreadPoolExecutor", LateInterrupt)
+    before = signal.getsignal(signal.SIGINT)
     with pytest.raises(KeyboardInterrupt):
-        A.run(rows, "http://h", SAMPLING, out, c, concurrency=1, post=srv.post, log=lambda *_: None)
-    assert len(A.read_results(out)) == len(srv.chats) == 3
+        A.run(rows, "http://h", SAMPLING, out, c, concurrency=1, post=post,
+              log=lambda msg: msg.startswith("interrupted") and handled.set())
+    assert signal.getsignal(signal.SIGINT) is before         # the handler is put back
+    assert len(srv.chats) == 3                               # the call in flight finished; no new one was sent
+    assert len(A.read_results(out)) == 3                     # and its answer was saved

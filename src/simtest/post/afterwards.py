@@ -45,8 +45,9 @@ import hashlib
 import json
 import re
 import subprocess
+import queue
+import signal
 import threading
-from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -306,31 +307,64 @@ def run(rows: list[dict], base: str, sampling: dict, out: Path, checked: dict, *
             continue
         todo.append((row, qid, s))
     log(f"{len(todo)} calls to make, {skipped} already answered")
-    lock = threading.Lock()
     with out.open("a") as f:                                  # opened before any call is sent
-        def work(row: dict, qid: str, s: int) -> None:
-            rec = ask_one(row, qid, s, base, sampling, post=post)
-            with lock:                                        # each answer is saved by the call that got it
+        _ask_all(todo, base, sampling, f, concurrency=concurrency, post=post, log=log)
+    return counts(read_results(out))
+
+
+def _ask_all(todo: list, base: str, sampling: dict, f, *, concurrency: int, post: Callable, log: Callable) -> None:
+    """Worker threads take calls from a queue; each saves its own answer under a lock, so every answer
+    that came back is in the file. Ctrl-C (in the main thread) only sets `stop`: no worker takes a new
+    call, the calls already sent finish and save themselves, then KeyboardInterrupt is raised. A second
+    Ctrl-C stops at once. A worker's exception also stops the queue and is raised."""
+    work: queue.Queue = queue.Queue()
+    for item in todo:
+        work.put(item)
+    lock, stop, failed, n = threading.Lock(), threading.Event(), [], [0]
+    interrupted = threading.Event()
+
+    def worker() -> None:
+        while not stop.is_set():
+            try:
+                row, qid, s = work.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                rec = ask_one(row, qid, s, base, sampling, post=post)
+            except BaseException as exc:                      # not a transport error: stop everything
+                failed.append(exc)
+                stop.set()
+                return
+            with lock:
                 f.write(json.dumps(rec) + "\n")
                 f.flush()
-                work.n += 1
-                if work.n % 50 == 0:
-                    log(f"{work.n}/{len(todo)}")
+                n[0] += 1
+                if n[0] % 50 == 0:
+                    log(f"{n[0]}/{len(todo)}")
 
-        work.n = 0
-        pool = ThreadPoolExecutor(max_workers=concurrency)
-        try:
-            futures = [pool.submit(work, row, qid, s) for row, qid, s in todo]
-            wait(futures, return_when=FIRST_EXCEPTION)
-            for fut in futures:
-                if fut.done() and not fut.cancelled() and fut.exception() is not None:
-                    raise fut.exception()
-        except BaseException:
-            # Interrupted or failed: drop the queued calls; the calls already sent finish and save themselves.
-            pool.shutdown(wait=True, cancel_futures=True)
-            raise
-        pool.shutdown(wait=True)
-    return counts(read_results(out))
+    def on_sigint(signum, frame) -> None:
+        if interrupted.is_set():
+            raise KeyboardInterrupt
+        interrupted.set()
+        stop.set()
+        log("interrupted: no new calls; waiting for the calls already sent (Ctrl-C again to stop at once)")
+
+    main = threading.current_thread() is threading.main_thread()
+    previous = signal.signal(signal.SIGINT, on_sigint) if main else None
+    try:
+        threads = [threading.Thread(target=worker, daemon=True) for _ in range(min(concurrency, len(todo)))]
+        for t in threads:
+            t.start()
+        for t in threads:
+            while t.is_alive():
+                t.join(timeout=0.2)
+    finally:
+        if main:
+            signal.signal(signal.SIGINT, previous)
+    if failed:
+        raise failed[0]
+    if interrupted.is_set():
+        raise KeyboardInterrupt
 
 
 def counts(results: dict[str, dict]) -> dict:
