@@ -347,3 +347,29 @@ def test_a_dropped_connection_is_asked_again(tmp_path):
     for exc in (ConnectionResetError("reset"), urllib.error.URLError("refused"), TimeoutError("slow")):
         srv = FakeServer(replies={"Q2": exc})
         assert A.ask_one(rows[0], "Q2", 0, "http://h", SAMPLING, post=srv.post)["status"] == "error"
+
+
+def test_an_answer_is_saved_by_the_call_that_got_it(tmp_path, monkeypatch):
+    """However the main thread is interrupted (here: after submit() scheduled a call and before the
+    caller kept its future), every answer that came back is in the results file."""
+    d = _dir(tmp_path, "run-a", [{"uuid": "a"}])
+    rows, _ = A.load_rows([d])
+    out = tmp_path / "out.jsonl"
+    srv = FakeServer()
+    c = A.check(rows, "http://h", SAMPLING, post=srv.post, get=srv.get)
+
+    class LateInterrupt(A.ThreadPoolExecutor):
+        n = 0
+
+        def submit(self, *a, **k):
+            fut = super().submit(*a, **k)
+            LateInterrupt.n += 1
+            if LateInterrupt.n == 3:
+                fut.result()                                 # the call ran and answered
+                raise KeyboardInterrupt                      # before the caller saw its future
+            return fut
+
+    monkeypatch.setattr(A, "ThreadPoolExecutor", LateInterrupt)
+    with pytest.raises(KeyboardInterrupt):
+        A.run(rows, "http://h", SAMPLING, out, c, concurrency=1, post=srv.post, log=lambda *_: None)
+    assert len(A.read_results(out)) == len(srv.chats) == 3

@@ -45,7 +45,8 @@ import hashlib
 import json
 import re
 import subprocess
-from concurrent.futures import ThreadPoolExecutor, as_completed
+import threading
+from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -305,35 +306,30 @@ def run(rows: list[dict], base: str, sampling: dict, out: Path, checked: dict, *
             continue
         todo.append((row, qid, s))
     log(f"{len(todo)} calls to make, {skipped} already answered")
-    futures: list = []
-    saved: set = set()
+    lock = threading.Lock()
     with out.open("a") as f:                                  # opened before any call is sent
-        def save(fut) -> None:
-            f.write(json.dumps(fut.result()) + "\n")
-            f.flush()
-            saved.add(fut)
+        def work(row: dict, qid: str, s: int) -> None:
+            rec = ask_one(row, qid, s, base, sampling, post=post)
+            with lock:                                        # each answer is saved by the call that got it
+                f.write(json.dumps(rec) + "\n")
+                f.flush()
+                work.n += 1
+                if work.n % 50 == 0:
+                    log(f"{work.n}/{len(todo)}")
 
+        work.n = 0
         pool = ThreadPoolExecutor(max_workers=concurrency)
         try:
-            for row, qid, s in todo:
-                futures.append(pool.submit(ask_one, row, qid, s, base, sampling, post=post))
-            for fut in as_completed(futures):
-                save(fut)
-                if len(saved) % 50 == 0:
-                    log(f"{len(saved)}/{len(todo)}")
+            futures = [pool.submit(work, row, qid, s) for row, qid, s in todo]
+            wait(futures, return_when=FIRST_EXCEPTION)
+            for fut in futures:
+                if fut.done() and not fut.cancelled() and fut.exception() is not None:
+                    raise fut.exception()
         except BaseException:
-            # Interrupted: drop the queued calls, keep the answers of those already sent.
-            for fut in futures:
-                fut.cancel()
-            for fut in futures:
-                if fut not in saved and not fut.cancelled():
-                    try:
-                        save(fut)
-                    except BaseException:
-                        pass
-            raise
-        finally:
+            # Interrupted or failed: drop the queued calls; the calls already sent finish and save themselves.
             pool.shutdown(wait=True, cancel_futures=True)
+            raise
+        pool.shutdown(wait=True)
     return counts(read_results(out))
 
 
