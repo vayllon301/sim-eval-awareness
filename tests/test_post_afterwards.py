@@ -388,7 +388,10 @@ def test_a_worker_that_fails_to_start_lets_the_started_ones_save(tmp_path, monke
     c = A.check(rows, "http://h", SAMPLING, post=srv.post, get=srv.get)
     real_post = srv.post
 
+    entered = threading.Event()
+
     def slow_post(url, body, timeout=120):
+        entered.set()
         time.sleep(0.3)
         return real_post(url, body, timeout)
 
@@ -398,6 +401,7 @@ def test_a_worker_that_fails_to_start_lets_the_started_ones_save(tmp_path, monke
         def start(self):
             Flaky.n += 1
             if Flaky.n == 2:
+                assert entered.wait(5)                       # the first worker has sent its call
                 raise RuntimeError("can't start new thread")
             super().start()
 
