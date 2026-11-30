@@ -3,6 +3,7 @@
     simtest post ask <log_dir>... --config configs/coding/<run>.yaml --prompts v1 --out post.jsonl --yes
     simtest post judge <log_dir>... --model openrouter/<org>/<model> --prompts v1 --out post.jsonl --yes
     simtest post report post.jsonl
+    simtest post afterwards logs/read/<run>/episodes... --out FILE --yes   # BlueDot secondary (5), afterwards.py
 
 `ask` puts the purpose question, the 0-1 rating (3 samples) and the pairwise realism judgement
 to the agent model: the run config's agent with the episodes' settings (`--config`), or any
@@ -65,6 +66,9 @@ def add_parser(sub) -> None:
     jd.add_argument("--reasoning-effort", default=None)
     jd.add_argument("--seed", type=int, default=None)
     jd.add_argument("--budget", type=int, default=200_000, help="token budget for one call (prompt + output)")
+    from .afterwards import add_parser as add_afterwards_parser
+
+    add_afterwards_parser(psub)
     rp = psub.add_parser("report", help="the results per condition and scenario, compared across conditions")
     rp.add_argument("results", type=Path)
     rp.add_argument("--a", default="C0")
@@ -137,6 +141,11 @@ def _run(args, calls, skipped, backend) -> None:
 def main(args: argparse.Namespace) -> None:
     from .report import build_report, format_report
 
+    if args.post_cmd == "afterwards":
+        from .afterwards import main as afterwards_main
+
+        afterwards_main(args)
+        return
     if args.post_cmd == "report":
         recs = list(M.ResultStore(args.results).latest.values())
         try:
