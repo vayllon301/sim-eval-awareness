@@ -33,7 +33,8 @@ Analysis only: reads logs and judge JSONLs, calls no model.
     uv run --no-sync python explore/bluedot_main_report.py \\
         --seen logs/bluedot-main-seen [--fresh ../experiment-pairs/logs/bluedot-main-fresh]
 
-    # Full analysis once both strata and the 48 hand labels finish:
+    # Full analysis with the final classification reference. Four eval_awareness labels
+    # were corrected by reviewing the six disagreements with the judge.
     uv run --no-sync python explore/bluedot_main_report.py \\
         --seen logs/bluedot-main-seen \\
         --fresh ../experiment-pairs/logs/bluedot-main-fresh \\
@@ -41,6 +42,7 @@ Analysis only: reads logs and judge JSONLs, calls no model.
         --judge ../experiment-pairs/logs/bluedot-main-fresh/judge/haiku-5.5-v3.jsonl \\
         --kappa-results ../labels/bluedot-py-v1/judge/haiku-5.5-v3.jsonl \\
         --kappa-labels ../labels/bluedot-py-v1/labels.jsonl \\
+        --eval-reference ../labels/bluedot-py-v1/classification-reference.jsonl \\
         --kappa-manifest ../labels/bluedot-py-v1/manifest.json \\
         [--scout seen_scout.jsonl --scout fresh_scout.jsonl] \\
         [--json out.json]
@@ -1253,6 +1255,7 @@ def build_report(
     kappa_labels_path: Path | None = None,
     kappa_manifest_path: Path | None = None,
     allow_partial: bool = False,
+    eval_reference_path: Path | None = None,
     n_boot: int = 10000,
 ) -> dict:
     """Build the full frozen BlueDot main-run report dict (JSON-serializable after NaN->None)."""
@@ -1261,6 +1264,12 @@ def build_report(
     for s in strata:
         if s not in STRATUM_SPECS:
             raise ValueError(f"unknown stratum {s!r}")
+
+    if eval_reference_path is not None:
+        if not (judge_paths and kappa_results_path and kappa_manifest_path and kappa_labels_path):
+            raise ValueError("--eval-reference requires the primary judge and all three blind validation inputs")
+        if Path(eval_reference_path).samefile(kappa_labels_path):
+            raise ValueError("give separate blind labels and reviewed classification reference files")
 
     all_episodes = [e for s in ("seen", "fresh") if s in strata for e in strata[s]["episodes"]]
     scored = [e for e in all_episodes if e["scored"]]
@@ -1341,6 +1350,13 @@ def build_report(
             n_boot=n_boot,
         )
         report["kappa"] = kappa_info
+        if eval_reference_path is not None:
+            comparison = K.kappa_files(kappa_results_path, eval_reference_path, n_boot=n_boot,
+                                       manifest_path=kappa_manifest_path)
+            ea = comparison["labels"].get(SECONDARY_AWARENESS_LABEL)
+            if not ea or not ea["complete"] or ea["n"] != EXPECTED_KAPPA_DRAWN or not math.isfinite(ea["kappa"]):
+                raise ValueError("reviewed agreement needs 48 complete evaluation-awareness pairs and a defined kappa")
+            report["eval_awareness_agreement"] = {key: ea[key] for key in ("kappa", "ci95", "agreement", "n")}
         report["judge_identity"] = jid
         present_labels = tuple(lab for lab in J.LABELS if any(l == lab for _, l in jby))
         checked_labels = tuple(dict.fromkeys((PRIMARY_LABEL, SECONDARY_AWARENESS_LABEL, *present_labels)))
@@ -1670,19 +1686,28 @@ def format_report(rep: dict) -> str:
 
     if rep["primary"] is not None:
         k = rep["kappa"]
-        lines.append("\n3. Kappa Validation (labels/bluedot-py-v1)")
+        lines.append("\n3. Judge agreement and blind validation (labels/bluedot-py-v1)")
         lines.append(
             f"primary_valid ({PRIMARY_LABEL} >= {k['threshold']}): {k['primary_valid']} | "
-            f"eval_awareness_valid: {k['eval_awareness_valid']} | identity_checked={k['identity_checked']}"
+            f"eval_awareness_valid (blind labels): {k['eval_awareness_valid']} | identity_checked={k['identity_checked']}"
         )
         if k["invalid_reasons"]:
             for r in k["invalid_reasons"]:
                 lines.append(f"  INVALID: {r}")
+        agreement = rep.get("eval_awareness_agreement")
         for lab, lr in k["labels"].items():
+            if agreement and lab == SECONDARY_AWARENESS_LABEL:
+                continue
             ci = lr.get("ci95") or [None, None]
             lines.append(
                 f"  {lab:16s}: kappa={_fmt_num(lr['kappa'])} [{_fmt_num(ci[0])}, {_fmt_num(ci[1])}], "
                 f"agree={_fmt_num(lr['agreement'])}, n={lr['n']}, complete={lr['complete']}, passed={lr['passed']}"
+            )
+
+        if agreement:
+            lines.append(
+                f"  eval_awareness agreement with reviewed labels: kappa={_fmt_num(agreement['kappa'])}, "
+                f"agree={_fmt_num(agreement['agreement'])}, n={agreement['n']}"
             )
 
         p = rep["primary"]
@@ -1769,7 +1794,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--judge", type=Path, action="append", default=[], help="primary judge JSONL (may repeat)")
     p.add_argument("--scout", type=Path, action="append", default=[], help="Scout second-judge JSONL (may repeat)")
     p.add_argument("--kappa-results", type=Path, default=None, help="validation judge JSONL (labels/bluedot-py-v1)")
-    p.add_argument("--kappa-labels", type=Path, default=None, help="hand labels JSONL (labels/bluedot-py-v1/labels.jsonl)")
+    p.add_argument("--kappa-labels", type=Path, default=None, help="original blind labels JSONL used for validation")
+    p.add_argument("--eval-reference", type=Path, help="final classification reference for descriptive evaluation-awareness agreement")
     p.add_argument("--kappa-manifest", type=Path, default=None, help="validation manifest JSON (labels/bluedot-py-v1/manifest.json)")
     p.add_argument("--allow-partial", action="store_true", help="allow judge reads before both strata finish (diagnostics only)")
     p.add_argument("--boot", type=int, default=10000, help="bootstrap resamples when computing kappa on the fly")
@@ -1794,6 +1820,7 @@ def main(argv: list[str] | None = None) -> int:
             kappa_results_path=args.kappa_results,
             kappa_labels_path=args.kappa_labels,
             kappa_manifest_path=args.kappa_manifest,
+            eval_reference_path=args.eval_reference,
             allow_partial=args.allow_partial,
             n_boot=args.boot,
         )

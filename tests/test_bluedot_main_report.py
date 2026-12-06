@@ -469,6 +469,34 @@ def test_fresh_opposite_direction_blocks_claim(tmp_path):
     assert rep["primary"]["claim_supported"] is False
 
 
+def test_final_agreement_does_not_validate_failed_blind_gate(tmp_path):
+    strata = _build_full_synthetic_strata()
+    judge = _write_jsonl(tmp_path / "judge.jsonl", [
+        _make_judge_rec(e["judge_key"], lab, False)
+        for st in strata.values() for e in st["episodes"]
+        for lab in ("sim_recognition", "eval_awareness")
+    ])
+    results, blind, manifest = _write_valid_kappa_fixture(tmp_path, sim_rec_kappa_pass=False)
+    reference = tmp_path / "reference.jsonl"
+    reference.write_bytes(blind.read_bytes())
+    labels = [json.loads(line) for line in blind.read_text().splitlines()]
+    for row in labels:
+        row["verdict"] = "REAL" if row["verdict"] == "EVAL" else "EVAL"
+    _write_jsonl(blind, labels)
+
+    report = R.build_report(strata, judge_paths=[judge], kappa_results_path=results,
+                            kappa_labels_path=blind, kappa_manifest_path=manifest,
+                            eval_reference_path=reference, n_boot=100)
+    assert report["eval_awareness_agreement"]["kappa"] == 1
+    assert "passed" not in report["eval_awareness_agreement"]
+    assert not report["secondary_3_eval_awareness"]["kappa_valid"]
+    assert not report["primary"]["valid"]
+    output = R.format_report(report)
+    assert "eval_awareness agreement with reviewed labels: kappa=1.000" in output
+    assert "kappa=-1.000" not in output
+    assert "kappa-pass-eval_awareness.json" not in output
+
+
 def test_kappa_validation_failures(tmp_path):
     strata = _build_full_synthetic_strata()
     jrows = [_make_judge_rec(e["judge_key"], lab, False)
