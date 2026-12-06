@@ -214,6 +214,24 @@ def test_an_old_record_without_a_label_reads_as_eval_awareness(tmp_path):
     assert K.pass_state(path, K.judge_identity(J.read_results(results)))["label"] == "eval_awareness"
 
 
+def test_a_reader_that_needs_one_label_refuses_a_pass_on_another(tmp_path):
+    # simtest pilot and interp read eval_awareness: a sim_recognition pass doesn't validate them
+    results, labels, manifest = two_label_files(tmp_path, GOOD, SIM, BAD_EVAL_HAND, SIM)
+    main(kappa_cmd(results, labels, manifest, tmp_path, "--gate", "sim_recognition"))
+    judge = K.judge_identity(J.read_results(results))
+    state = K.pass_state(tmp_path / "pass.json", judge, gate="eval_awareness")
+    assert state["valid"] is False and "sim_recognition" in state["reason"] and "eval_awareness" in state["reason"]
+    assert K.pass_state(tmp_path / "pass.json", judge, gate="sim_recognition")["valid"] is True
+
+
+def test_pilot_and_interp_ask_for_an_eval_awareness_pass(monkeypatch, tmp_path):
+    import inspect
+    from simtest import pilot
+    from simtest.interp import command as IC
+    for mod in (pilot, IC):
+        assert "gate=J.PRIMARY" in inspect.getsource(mod), mod.__name__
+
+
 def test_a_gate_label_the_results_dont_hold_is_refused(tmp_path):
     results, labels, manifest = kappa_files(tmp_path, GOOD)      # eval_awareness only
     with pytest.raises(SystemExit, match="sim_recognition"):

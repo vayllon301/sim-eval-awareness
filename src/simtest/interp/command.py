@@ -61,7 +61,7 @@ def _judge(judge: Path, kappa: Path | None) -> tuple[list[dict], dict]:
     results = J.read_results(judge)
     if not results:
         raise SystemExit(f"no results in {judge}")
-    return results, K.pass_state(kappa, K.judge_identity(results))
+    return results, K.pass_state(kappa, K.judge_identity(results), gate=J.PRIMARY)
 
 
 def main(args) -> None:

@@ -426,8 +426,9 @@ def _differences(recorded: dict, judge: dict) -> list[str]:
     return out
 
 
-def pass_state(path: Path | None, judge: dict) -> dict:
-    """{"valid", "reason", "label", "kappa", "ci95", "n", "file"} for this judge against a recorded pass."""
+def pass_state(path: Path | None, judge: dict, gate: str | None = None) -> dict:
+    """{"valid", "reason", "label", "kappa", "ci95", "n", "file"} for this judge against a recorded pass.
+    With `gate`, a pass recorded on another label is no pass (simtest pilot and interp read eval_awareness)."""
     def no(why: str, **seen) -> dict:
         return {"valid": False, "reason": why, "label": None, "kappa": None, "ci95": None, "n": None,
                 "file": None if path is None else str(path), **seen}
@@ -440,6 +441,8 @@ def pass_state(path: Path | None, judge: dict) -> dict:
         recorded = rec["judge"]
     except (OSError, ValueError, KeyError, TypeError) as exc:
         return no(f"unreadable kappa record {path}: {exc!r}")
+    if gate is not None and seen["label"] != gate:
+        return no(f"the recorded pass is on {seen['label']}, and this reads {gate}: it needs a {gate} kappa pass", **seen)
     if not rec.get("complete"):
         return no(f"the recorded kappa comparison is incomplete (n {rec['n']}): no pass", **seen)
     if not rec.get("passed"):

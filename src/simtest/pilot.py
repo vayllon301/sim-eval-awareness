@@ -713,7 +713,7 @@ def main(args) -> None:
     judge, scout = _results(args.judge, False), _results(args.scout, True)
     try:
         run = read_run(args.log_dir)
-        kappa = K.pass_state(args.kappa, K.judge_identity(judge)) if judge else None
+        kappa = K.pass_state(args.kappa, K.judge_identity(judge), gate=J.PRIMARY) if judge else None
         rep = build(run, judge, scout, kappa, units=args.units)
     except (A.LogDirError, F.FidelityError, E.EpisodeError, ValueError) as exc:
         raise SystemExit(str(exc)) from exc
