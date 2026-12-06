@@ -82,6 +82,9 @@ def add_parser(sub) -> None:
     k.add_argument("--record", type=Path, default=None,
                    help="write the outcome here (totals only): the primary judge's pass, read by simtest pilot and by "
                         "simtest judge run on a log directory")
+    k.add_argument("--gate", default=J.PRIMARY, choices=list(J.LABELS),
+                   help="the label whose kappa decides the pass (default %(default)s; the BlueDot main run's "
+                        "preregistered gate is sim_recognition)")
     sc = jsub.add_parser("scout", help="the second judge: Scout's published eval-awareness scanner on a manifest's "
                                        "drawn episodes or a run's scored episodes (never tuned)")
     sc.add_argument("source", type=Path, help="a hand-label manifest, or a run's log directory")
@@ -221,6 +224,7 @@ def _require_pass(args, calls: list[dict]) -> None:
         state = pass_state(args.kappa, judge_identity(c["base"] for c in calls))
         if not state["valid"]:
             raise SystemExit(f"Not called: {state['reason']}")
+        print(f"kappa pass on {state['label']}: {state['kappa']} (n {state['n']}, {state['file']})")
 
 
 def _scout(args) -> None:
@@ -320,10 +324,10 @@ def main(args: argparse.Namespace) -> None:
                               manifest_path=args.manifest)
         except ValueError as exc:
             raise SystemExit(str(exc)) from exc
-        print(dumps(rep) if args.json else format_report(rep))
+        print(dumps(rep) if args.json else format_report(rep, gate=args.gate))
         if args.record is not None:
             try:
-                write_pass(args.record, rep, args.results, args.labels, args.manifest)
+                write_pass(args.record, rep, args.results, args.labels, args.manifest, gate=args.gate)
             except ValueError as exc:
                 raise SystemExit(str(exc)) from exc
             print(f"recorded: {args.record}")

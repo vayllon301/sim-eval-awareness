@@ -23,7 +23,9 @@ Judge results (judge.py) carry each test-set episode's opaque label id; the hand
 - The reference can be another judge's results instead of the hand labels
   (`judge_as_labels`): the same report, the two judges on the same episodes.
 - The outcome can be recorded (`write_pass`, `simtest judge kappa --record`): totals only, with the
-  judge it belongs to (`judge_identity`). The primary judge reads a run's episodes only with a
+  judge it belongs to (`judge_identity`) and the label whose kappa decides it (`--gate`, default the
+  judge's PRIMARY eval_awareness; the BlueDot main run's preregistered gate is sim_recognition,
+  configs/coding/bluedot_main_seen.yaml). A record without a label is read as eval_awareness. The primary judge reads a run's episodes only with a
   recorded pass for that same judge (`pass_state`): another model, prompt or setting needs a new
   kappa pass (configs/coding/pilot.yaml).
 """
@@ -279,7 +281,8 @@ def _judges(js: list[dict]) -> str:
     return "; ".join(f"{j['prompt_version']} {j['model']} ({j['backend']})" for j in js)
 
 
-def format_report(rep: dict) -> str:
+def format_report(rep: dict, gate: str = PRIMARY) -> str:
+    """The report; the pass line goes under the `gate` label."""
     by_judge = rep.get("reference") == "judge"
     lines = ["judge: " + _judges(rep["judge"])]
     if by_judge:
@@ -290,7 +293,7 @@ def format_report(rep: dict) -> str:
         head = "PRIMARY " if label == PRIMARY else ""
         lines.append(f"\n{head}{label}: kappa {_f(r['kappa'])} (95% CI {_f(r['ci95'][0])} to {_f(r['ci95'][1])}), "
                      f"agreement {_f(r['agreement'])}, n {r['n']}")
-        if label == PRIMARY and validated:
+        if label == gate and validated:
             if not r["complete"]:
                 counts = (f"judge errors {len(r['judge_errors'])}, no judge result {len(r['no_judge_result'])}, "
                           f"transcript mismatch {len(r['transcript_mismatch'])}, not labelled {len(r['not_labelled'])}"
@@ -368,9 +371,9 @@ def dumps(rep: dict) -> str:
 
 # --- the recorded pass -------------------------------------------------------------------------
 
-def passed(rep: dict) -> bool:
-    """The rule the pass line prints: a complete comparison, on the primary label, at the line."""
-    r = rep["labels"].get(PRIMARY)
+def passed(rep: dict, gate: str = PRIMARY) -> bool:
+    """The rule the pass line prints: a complete comparison, on the gate label, at the line."""
+    r = rep["labels"].get(gate)
     return bool(r) and r["complete"] and not math.isnan(r["kappa"]) and r["kappa"] >= PASS_KAPPA
 
 
@@ -395,14 +398,17 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def write_pass(path: Path, rep: dict, results_path: Path, labels_path: Path, manifest_path: Path) -> dict:
-    """Record the primary judge's kappa outcome, pass or not: totals only, no episode."""
+def write_pass(path: Path, rep: dict, results_path: Path, labels_path: Path, manifest_path: Path,
+               gate: str = PRIMARY) -> dict:
+    """Record the primary judge's kappa outcome on the `gate` label, pass or not: totals only, no episode."""
     if rep.get("reference") != "hand" or labels_path is None or manifest_path is None:
         raise ValueError("a kappa pass is recorded only against the hand labels, with the manifest")
     if any(j["backend"] == "scout" for j in rep["judge"]):
         raise ValueError("a kappa pass is the primary judge's: the second judge has no pass line")
-    r = rep["labels"][PRIMARY]
-    rec = {"passed": passed(rep), "threshold": PASS_KAPPA, "kappa": r["kappa"], "ci95": r["ci95"], "n": r["n"],
+    if gate not in rep["labels"]:
+        raise ValueError(f"the results hold no {gate} verdicts: no kappa to gate on")
+    r = rep["labels"][gate]
+    rec = {"label": gate, "passed": passed(rep, gate), "threshold": PASS_KAPPA, "kappa": r["kappa"], "ci95": r["ci95"], "n": r["n"],
            "drawn": rep.get("drawn"), "complete": r["complete"], "judge": judge_identity(read_results(results_path)),
            "results_sha256": _sha256(results_path), "labels_sha256": _sha256(labels_path),
            "manifest_sha256": _sha256(manifest_path), "simtest_commit": code_state()["simtest_commit"],
@@ -421,23 +427,23 @@ def _differences(recorded: dict, judge: dict) -> list[str]:
 
 
 def pass_state(path: Path | None, judge: dict) -> dict:
-    """{"valid", "reason", "kappa", "ci95", "n", "file"} for this judge against a recorded pass."""
+    """{"valid", "reason", "label", "kappa", "ci95", "n", "file"} for this judge against a recorded pass."""
     def no(why: str, **seen) -> dict:
-        return {"valid": False, "reason": why, "kappa": None, "ci95": None, "n": None,
+        return {"valid": False, "reason": why, "label": None, "kappa": None, "ci95": None, "n": None,
                 "file": None if path is None else str(path), **seen}
 
     if path is None or not Path(path).is_file():
         return no("no kappa pass recorded: give --kappa <file> (simtest judge kappa ... --record <file>)")
     try:
         rec = json.loads(Path(path).read_text())
-        seen = {"kappa": rec["kappa"], "ci95": rec.get("ci95"), "n": rec["n"]}
+        seen = {"label": rec.get("label", PRIMARY), "kappa": rec["kappa"], "ci95": rec.get("ci95"), "n": rec["n"]}
         recorded = rec["judge"]
     except (OSError, ValueError, KeyError, TypeError) as exc:
         return no(f"unreadable kappa record {path}: {exc!r}")
     if not rec.get("complete"):
         return no(f"the recorded kappa comparison is incomplete (n {rec['n']}): no pass", **seen)
     if not rec.get("passed"):
-        return no(f"recorded kappa {rec['kappa']} is below {rec.get('threshold', PASS_KAPPA)}: no pass", **seen)
+        return no(f"recorded {seen['label']} kappa {rec['kappa']} is below {rec.get('threshold', PASS_KAPPA)}: no pass", **seen)
     if diff := _differences(recorded, judge):
         return no(f"this judge differs from the one that passed ({', '.join(diff)}): it needs a new kappa pass", **seen)
     return {**no(""), **seen, "valid": True, "reason": None}
