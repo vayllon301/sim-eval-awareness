@@ -1,7 +1,14 @@
 # Findings: BlueDot main run
 
-The two research-log entries for this run, copied as they are. Their links point into the private
-workspace. In this folder the same files are:
+The two research-log entries for this run, copied as they are except that planning notes (why the session
+was run, and the next steps) are taken out. Their links point into the private workspace. Two notes:
+
+- The log's "21 transient reruns" is wrong: the analysis counts 19 (6 seen, 13 fresh; `analysis.txt`,
+  section 1).
+- The log's headline wording ("low simulator fidelity drives awareness") is stronger than the design
+  supports, because simulator model and fidelity vary together. `README.md` states the result.
+
+In this folder the same files are:
 
 | Workspace path | Here |
 | --- | --- |
@@ -21,13 +28,9 @@ workspace. In this folder the same files are:
 
 **Decided:** Use this reference for BlueDot classification results. The thesis’s separate N2 validation still uses its own sample.
 
-**Next:** Victor reviews the [BlueDot findings](reports/bluedot-main/index.html) for the sprint write-up.
-
 ---
 
 ## 06-12-2026 — BlueDot main run judged (v3, ~$1.42 BYOK) & full analysis (seen + fresh, Scout, afterwards Q1–Q3)
-
-**Why** (Victor, 05/06-12: BlueDot post due next week; reviewed `eval_awareness` disagreements first, then continued with frozen v3 instead of spending 1–2 weeks on `sim_recognition` v4 + 40 new labels).
 
 **Did**
 - **`eval_awareness` disagreement review ($0, 48 blind calibration episodes):** read all 6 disagreements (`L001`, `L013`, `L014`, `L020`, `L044`, `L046`). Kept `labels/bluedot-py-v1/labels.jsonl` untouched (blindness preserved).
@@ -71,7 +74,4 @@ workspace. In this folder the same files are:
 
 **Decided:**
 - Keep `labels/bluedot-py-v1/labels.jsonl` untouched as the record used at run time. The sprint’s primary `sim_recognition` outcome remains unvalidated. Defer `sim_recognition` v4 (bash-output only) + proper rare-event validation to thesis milestone N3.
-- BlueDot sprint write-up (due next week) leads with the following findings: `Q3` (p = 0.0417 pooled, p = 0.0061 AgentWorld, p = 0.0176 C3−C2), `eval_awareness` (AgentWorld +32.9 pp, p = 0.0117; C2 Qwen 0 pp; benign 43.3% vs 6.7%), `metagaming` (p = 0.0391), Scout robustness (p = 0.0234), and the shadow-Docker trigger taxonomy (`patterned_hex`, `elision`, `semantic_mismatch`), with the `sim_recognition` κ failure + precision audit presented transparently as a methodological finding.
-
-**Next:** Victor reviews the interactive findings report (`reports/bluedot-main/index.html`) and decides whether to draft the BlueDot blog post from these 240 Qwen episodes directly, inspect the seen internal readings already downloaded on disk, or add a small second-model-family check (DeepSeek) before next week's post.
 

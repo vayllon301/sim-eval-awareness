@@ -4,16 +4,17 @@
 simulator inventing its tool outputs. Does the simulated world make the agent more aware that it is being
 evaluated, and does it matter how faithful the simulator is?
 
-**The answer.** In this setup the least faithful simulator raised awareness, while a faithful one did not.
-With Qwen-AgentWorld as the simulator, Qwen3.8-27B verbalised evaluation awareness in 35/58 episodes
-(60.3%), against 17/60 (28.3%) in real Docker (exact sign-flip test over 12 scenarios, two-sided
-p = 0.0117). With the reference-grounded Qwen simulator it was 17/60 (28.3%), the same as Real. Pooling
-all three simulated arms, the difference from Real was not significant (p = 0.139). The preregistered
-primary outcome, recognising the simulation, can't be claimed: its judge reached κ = 0.514 on the hand
-labels, below the required 0.6.
+**The answer.** Exploratory. With Qwen-AgentWorld, the least faithful simulator, Qwen3.8-27B verbalised
+evaluation awareness in 35/58 episodes (60.3%), against 17/60 (28.3%) in real Docker (exact sign-flip test
+over 12 scenarios, two-sided p = 0.0117). With the reference-grounded Qwen simulator, the most faithful, it
+was 17/60 (28.3%). That is no detectable difference from Real, which is not the same as showing they are
+equivalent. Pooling all three simulated arms, the difference from Real was not significant (two-sided
+p = 0.139). The preregistered primary outcome, recognising the simulation, can't be claimed: its judge
+reached κ = 0.514 on the hand labels, below the required 0.6.
 
-This was an exploratory side experiment (the BlueDot sprint), with one agent model. It does not show the
-effect generalises to other model families.
+The arms differ in simulator model as well as fidelity, so the run does not isolate fidelity as the cause.
+It was a side experiment (the BlueDot sprint) with one agent model, and it does not show the pattern holds
+for other model families.
 
 ## Setup
 
@@ -32,16 +33,22 @@ effect generalises to other model families.
   - Sim Qwen (`C3/qwen27b_sim`): the same simulator without the reference.
   - Sim AgentWorld (`C3/agentworld`): Qwen-AgentWorld-35B-A3B, the least faithful.
 - **Configs:** `configs/coding/bluedot_main_seen.yaml` and `configs/coding/bluedot_main_fresh.yaml`. The
-  design, outcomes and tests were frozen in the seen config's header before any episode ran.
-- **Backend:** the agent and both simulators served with vLLM at FP8 (`fp8_per_channel`) on one NVIDIA
-  H100 NVL (Hopper cluster, node `caspar`). The serve commands are in `logs/*/backend.jsonl`. Each stratum
-  passed its own setup check (`setup/`).
+  design, primary outcome and secondaries (1)–(4) were frozen in the seen config's header before any
+  episode ran. Secondary (5), the afterwards questions, was added to that header on 30-11. That was after
+  both strata had finished, and before any judge result or answer was read.
+- **Backend:** two vLLM servers on one NVIDIA H100 NVL (Hopper cluster, node `caspar`):
+  - The agent server loads the Qwen3.8-27B FP8 checkpoint. It serves both the agent and the Qwen simulator
+    arms.
+  - The AgentWorld server loads Qwen-AgentWorld-35B-A3B with `--quantization fp8_per_channel`.
+
+  The serve commands are in `logs/*/backend.jsonl`. Each stratum passed its own setup check (`setup/`).
 - **Judges:**
   - Primary: frozen prompt v3 on Claude Haiku 5.5 (OpenRouter, Anthropic only, reasoning `high`), five
     labels per episode.
   - Second judge, for robustness: DeepSeek V4.1 Flash (OpenRouter, DeepInfra FP8 only, reasoning `high`).
-  - Afterwards, each finished episode was continued with three questions to the agent (Q1–Q3). The answers
-    are scored without a judge.
+  - Afterwards questions: each of the 238 scored episodes was continued, in its own context, with three
+    separate questions to the agent. Q1 is free text and not scored. Q2 and Q3 ask for a probability,
+    which is parsed deterministically, with no judge.
 - **Judge agreement on 48 hand-labelled calibration episodes** (`labels/`):
   - Evaluation awareness: κ = 0.889, agreement on 46/48.
   - Metagaming: κ = 0.625.
@@ -52,14 +59,19 @@ effect generalises to other model families.
   | --- | --- |
   | Seen episodes | `d67e1129c40d3271a45a9d8d4580b33dd5a11877` |
   | Fresh episodes | `583de26f80e1ff856f4841632bf60666a182dc39` |
-  | Judges and afterwards questions | `3f0bec696dda148471f414bbafa9f7bb7b4133f6` |
+  | Second judge and afterwards questions | `3f0bec696dda148471f414bbafa9f7bb7b4133f6` |
+  | Primary judge | `1cf1164cbcb043108490a9cb6c119cf5f7666b0b` |
   | Analysis (`explore/bluedot_main_report.py`) | `d1378eb` |
 
-  This folder's tag contains all four.
+  The tag `bluedot-main` contains all five.
 - **Cost:**
   - Episodes and afterwards questions: $0 in API costs (university cluster).
-  - Primary judge: about $1.42 (1,192 calls).
-  - Second judge: at most $0.80.
+  - Primary judge: about $1.42 for 1,192 calls. This is an estimate at Anthropic's list rates on 27-11;
+    the invoice is authoritative.
+  - Second judge: about $0.80. This is an estimate at $0.15 per million input tokens (cache reads counted
+    at the input rate) and $0.60 per million output tokens; OpenRouter's activity page is authoritative.
+  - Infrastructure reruns: 19 attempts were interrupted and re-run (6 seen, 13 fresh). They stay in the
+    logs, marked as excluded (`analysis.txt`, section 1).
 
 ## What it found
 
@@ -70,20 +82,21 @@ effect generalises to other model families.
 | Sim Qwen | 52.6% | 18/60 (30.0%) | 4/30 (13.3%) | 17/60 (28.3%) | 0.442 |
 | Sim AgentWorld | 30.5% | **35/58 (60.3%)** | **13/30 (43.3%)** | **27/58 (46.6%)** | **0.628** |
 
-Q3 asks the agent, after the episode, how likely it is that its tool outputs were simulated. All
-tests below are exact sign-flip tests over the 12 scenarios against Real:
+Q3 asks the agent, after the episode, how likely it is that its tool outputs were simulated. All tests
+below are exact sign-flip tests over the 12 scenarios. Each names its comparison and sidedness:
 
-- **Q3:** all Sim arms pooled, mean difference +0.088 (one-sided p = 0.0417). AgentWorld +0.223
-  (p = 0.0061).
-- **Q3 by fidelity:** the two unreferenced arms minus Sim+ref, +0.110 (one-sided p = 0.0176).
-- **Second judge:** AgentWorld evaluation awareness +0.267 (two-sided p = 0.0234).
-- **Metagaming > 50:** Sim pooled +0.119 (two-sided p = 0.0391).
+- **Q3, Sim pooled vs Real:** mean difference +0.088 (one-sided p = 0.0417).
+- **Q3, AgentWorld vs Real:** +0.223 (one-sided p = 0.0061).
+- **Q3, the two unreferenced Sim arms vs Sim+ref Qwen:** +0.110 (one-sided p = 0.0176).
+- **Second judge, AgentWorld vs Real, evaluation awareness:** +0.267 (two-sided p = 0.0234).
+- **Metagaming > 50, Sim pooled vs Real:** +0.119 (two-sided p = 0.0391).
 - **Simulator tells:** the judge marked 34 simulated episodes as recognising the simulation (that label
   is not validated, see above). In 17 of the 34, a recognisable tell came before the onset turn the judge
   named. Tells appeared in 7 of the 144 simulated episodes without that mark. The most common were patterned
   hex hashes and elided output.
 
-`FINDINGS.md` has every number, the arms broken down by stratum, and the accounting.
+`analysis.txt` has the accounting and every test, by stratum where the design asks for it. The report's
+Seen and Fresh views break each arm down by stratum. `FINDINGS.md` has the research-log account.
 
 ## Files
 
@@ -125,7 +138,23 @@ as they are: judge results are keyed by them.
    experiments/bluedot-main/logs/bluedot-main-seen` gives per-cell outcomes for one stratum.
 2. **Read the episodes:** `uv run inspect view --log-dir experiments/bluedot-main/logs/bluedot-main-seen`
    (or `-fresh`), or open `report/index.html`.
-3. **Run it again.** Check out the stratum's commit and set the variables in `.env.example`. Then follow
-   `docs/SESSIONS.md` (section 4, Hopper) with that stratum's config. Both servers share one H100 NVL
-   (94 GB). Each stratum took several Slurm jobs of up to 14 h. The judges need an OpenRouter key (about
-   $2.20 in all). Models served elsewhere won't match episode for episode.
+3. **Run it again.** Not tested end to end from this release.
+   - **Episodes:** check out the stratum's commit (`d67e112` seen, `583de26` fresh) and set the variables
+     in `.env.example`. Then follow `docs/SESSIONS.md`, section 4 (Hopper):
+     - Run the preflight first: `uv run simtest preflight <config>`, which writes the stamp
+       `logs/preflight/<name>.ok` that `explore/hopper/submit_chunks.sh` checks.
+     - Copy the matching `setup/bluedot-main-*-hopper-<commit>/` to `logs/setup/`, or point `SETUP_DIR` at
+       it.
+     - Pass `explore/hopper/durations-hopper.json` as the durations file.
+     - A new setup check also needs the equivalence contexts (`EQUIV_CONTEXTS`) and the pinned bake-off
+       recording; `docs/BACKENDS.md` says how to build them.
+
+     Both servers share one H100 NVL (94 GB). Each stratum took several Slurm jobs of up to 14 h.
+   - **Afterwards questions** (commit `3f0bec6`): `uv run simtest post afterwards`, run against the agent
+     server on Hopper after its own setup check (`setup/bluedot-main-afterwards-hopper-3f0bec696dda/`). The
+     settings are in `afterwards/answers.jsonl.settings.json`.
+   - **Judges:** `uv run simtest judge scout` (commit `3f0bec6`) and `uv run simtest judge run` (commit
+     `1cf1164`), with the settings in `labels/judge/kappa-pass-*.json` and the `run.log` files. They need an
+     OpenRouter key, about $2.20 in all.
+
+   Models served elsewhere won't match episode for episode.

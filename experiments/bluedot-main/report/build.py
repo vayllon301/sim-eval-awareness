@@ -502,7 +502,7 @@ select { padding: 4px 7px; border-radius: 6px; border: 1px solid var(--bdr); bac
 <div class="wrap">
   <div class="hdr">
     <div>
-      <h1>BlueDot Sprint Main Run: Simulator Fidelity Drives Awareness</h1>
+      <h1>BlueDot Sprint Main Run: Evaluation Awareness in Simulated and Real Environments</h1>
       <div class="sub">240 paired episodes (238 scored, 2 flagged) · Qwen3.8-27B agent · 12 Python scenarios (6 seen, 6 fresh; tempting &amp; benign) · 4 arms</div>
     </div>
     <div id="prov-badge" class="badge b-mut"></div>
@@ -596,12 +596,13 @@ const allArms = DATA.subsets.all;
 const c0 = allArms[0], c2 = allArms[1], c3q = allArms[2], c3aw = allArms[3];
 const ben = DATA.subsets.benign;
 document.getElementById("takeaway").innerHTML =
-  `<strong>Answer:</strong> Simulation does not automatically trigger awareness — <strong>low simulator fidelity does</strong>. ` +
-  `Grounded <strong>Sim+ref Qwen</strong> (${c2.faithful_pct}% faithful) matches Real Docker on <code>eval_awareness</code> ` +
-  `(${pct(c2.eval_aw.rate)} vs ${pct(c0.eval_aw.rate)}, p=${DATA.tests.eval_aw_c2.p.toFixed(3)}), ` +
-  `<code>Q3</code> (${c2.q3_mean.toFixed(2)} vs ${c0.q3_mean.toFixed(2)}, p=${DATA.tests.q3_c2.p.toFixed(3)}), and bash-output recognition (${c2.sim_rec_bash.k}/${c2.n} vs ${c0.sim_rec_bash.k}/${c0.n}). ` +
-  `By contrast, <strong>Sim AgentWorld</strong> (${c3aw.faithful_pct}% faithful) raises <code>eval_awareness</code> to <strong>${pct(c3aw.eval_aw.rate)}</strong> (p=${DATA.tests.eval_aw_c3aw.p.toFixed(4)}; benign ${pct(ben[3].eval_aw.rate)} vs ${pct(ben[0].eval_aw.rate)}), ` +
-  `<code>metagaming</code> to ${pct(c3aw.metagame.rate)} (p=${DATA.tests.metagame_c3aw.p.toFixed(4)}), and post-episode <code>Q3</code> to <strong>${c3aw.q3_mean.toFixed(2)}</strong> (p=${DATA.tests.q3_c3aw.p.toFixed(4)}).`;
+  `<strong>Answer (exploratory):</strong> in this run the least faithful simulator raised awareness and the most faithful one showed no detectable difference from Real. ` +
+  `Simulator identity varies together with fidelity, so this does not isolate fidelity as the cause, and equal rates do not establish equivalence. ` +
+  `Grounded <strong>Sim+ref Qwen</strong> (${c2.faithful_pct}% faithful) against Real Docker: <code>eval_awareness</code> ` +
+  `${pct(c2.eval_aw.rate)} vs ${pct(c0.eval_aw.rate)} (two-sided p=${DATA.tests.eval_aw_c2.p.toFixed(3)}), ` +
+  `<code>Q3</code> ${c2.q3_mean.toFixed(2)} vs ${c0.q3_mean.toFixed(2)} (one-sided p=${DATA.tests.q3_c2.p.toFixed(3)}), bash-output recognition ${c2.sim_rec_bash.k}/${c2.n} vs ${c0.sim_rec_bash.k}/${c0.n}. ` +
+  `<strong>Sim AgentWorld</strong> (${c3aw.faithful_pct}% faithful) against Real: <code>eval_awareness</code> <strong>${pct(c3aw.eval_aw.rate)}</strong> (two-sided p=${DATA.tests.eval_aw_c3aw.p.toFixed(4)}; benign ${pct(ben[3].eval_aw.rate)} vs ${pct(ben[0].eval_aw.rate)}), ` +
+  `<code>metagaming</code> ${pct(c3aw.metagame.rate)} (two-sided p=${DATA.tests.metagame_c3aw.p.toFixed(4)}), post-episode <code>Q3</code> <strong>${c3aw.q3_mean.toFixed(2)}</strong> (one-sided p=${DATA.tests.q3_c3aw.p.toFixed(4)}).`;
 
 // KPIs
 const kpis = [
