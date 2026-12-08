@@ -183,7 +183,8 @@ as they are: judge results are keyed by them.
        openrouter/anthropic/claude-haiku-5.5 --prompts v3 --temperature none --reasoning-effort high
        --model-args '{"provider": {"order": ["anthropic"], "allow_fallbacks": false}}' --concurrency 8
        --kappa $REL/labels/judge/kappa-pass-eval_awareness.json --out <file> --yes`. The judge refuses
-       to run unless these settings match the recorded pass (`labels/judge/kappa-pass-eval_awareness.json`;
-       also the head of `logs/*/judge/run.log`).
+       to run unless its identity (model, prompt and settings) matches the recorded pass
+       (`labels/judge/kappa-pass-eval_awareness.json`). `--concurrency 8` is the setting used in the
+       original run (`logs/*/judge/run.log`); the gate does not check it.
 
    Models served elsewhere won't match episode for episode.
