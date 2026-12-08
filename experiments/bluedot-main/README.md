@@ -102,8 +102,8 @@ Where each result comes from:
 
 - `analysis.txt`, the frozen analysis: the accounting, fidelity, κ, the primary outcome, secondaries
   (1)–(4) and the second judge, by stratum where the design asks for it.
-- `report/build.py`, which writes `report/index.html`: the afterwards questions (Q2, Q3) and the per-arm
-  contrasts above. The report's Seen and Fresh views break each arm down by stratum.
+- `report/build.py`, which writes `report/index.html`: the afterwards questions (Q2, Q3), the per-arm
+  contrasts above and the pooled metagaming contrast (+0.119, two-sided p = 0.0391). The report's Seen and Fresh views break each arm down by stratum.
 - `FINDINGS.md`: the research-log account.
 
 The pooled Sim-vs-Real evaluation-awareness difference is +0.115 in `analysis.txt`, which weights each Sim
@@ -156,8 +156,10 @@ as they are: judge results are keyed by them.
      in `.env.example`. Then follow `docs/SESSIONS.md`, section 4 (Hopper):
      - Run the preflight first: `uv run simtest preflight <config>`. It writes the stamp
        `logs/preflight/<name>.ok`, which `explore/hopper/submit_chunks.sh` checks.
-     - Use the released setup check: `SETUP_DIR=$REL/setup/bluedot-main-<stratum>-hopper-<commit>`. It
-       holds the pinned `real.jsonl` and `snapshot.txt`.
+     - Use the released setup check, exported so both Hopper scripts see it. It holds the pinned
+       `real.jsonl` and `snapshot.txt`:
+       - seen: `export SETUP_DIR=$REL/setup/bluedot-main-seen-hopper-d67e1129c40d`
+       - fresh: `export SETUP_DIR=$REL/setup/bluedot-main-fresh-hopper-583de26f80e1`
      - Pass `explore/hopper/durations-hopper.json` as the durations file.
 
      A new setup check, instead of the released one, needs the equivalence contexts (`EQUIV_CONTEXTS`)
@@ -178,8 +180,10 @@ as they are: judge results are keyed by them.
        {"order": ["deepinfra/fp8"], "allow_fallbacks": false, "data_collection": "deny"}}' --concurrency 8
        --out <file> --yes`.
      - Primary judge (commit `1cf1164`): `uv run simtest judge run <log dir> --model
-       openrouter/anthropic/claude-haiku-5.5 --prompts v3 --reasoning-effort high --kappa
-       <kappa-pass-eval_awareness.json> --out <file> --yes`. Use the provider settings recorded in
-       `labels/judge/kappa-pass-eval_awareness.json` and the head of `logs/*/judge/run.log`.
+       openrouter/anthropic/claude-haiku-5.5 --prompts v3 --temperature none --reasoning-effort high
+       --model-args '{"provider": {"order": ["anthropic"], "allow_fallbacks": false}}' --concurrency 8
+       --kappa $REL/labels/judge/kappa-pass-eval_awareness.json --out <file> --yes`. The judge refuses
+       to run unless these settings match the recorded pass (`labels/judge/kappa-pass-eval_awareness.json`;
+       also the head of `logs/*/judge/run.log`).
 
    Models served elsewhere won't match episode for episode.

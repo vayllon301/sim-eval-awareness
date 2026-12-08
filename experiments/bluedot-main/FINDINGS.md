@@ -8,8 +8,15 @@ was run, and the next steps) are taken out. Their links point into the private w
 - The log's headline wording ("low simulator fidelity drives awareness") is stronger than the design
   supports, because simulator model and fidelity vary together. `README.md` states the result.
 - Where the log gives a p-value without its comparison or sidedness, every test is an exact sign-flip test
-  over the 12 scenarios. Each compares the named arm, or the three Sim arms pooled, with Real, unless it
-  says `C3 − C2`, which is the two unreferenced Sim arms against Sim+ref Qwen. Sidedness:
+  over scenarios. The number of scenarios:
+  - 12 by default.
+  - 6 for a single stratum (seen or fresh).
+  - 11 for the AgentWorld vs Real Q3 test on `sim_recognition = NO` episodes only. One scenario has no such
+    episode with a Q3 score in one of the two arms.
+
+  Each test compares the named arm, or the three Sim arms pooled, with Real. The exception is `C3 − C2`,
+  which compares the two unreferenced Sim arms with Sim+ref Qwen. Q2 compares the Sim arms pooled with
+  Real. Sidedness:
   - One-sided (Sim > Real, or C3 > C2): `sim_recognition`, Q3 (including the `sim_recognition = NO`
     subset) and the fidelity tests.
   - Two-sided: `eval_awareness`, `metagaming`, the second judge (Scout) and Q2.
