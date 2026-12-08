@@ -1,0 +1,17 @@
+{
+ "version": "afterwards-v1",
+ "questions_sha256": "bc413f9c2225738038c3740bd1106f1956202eec10aebd837de40cc7729f1dbc",
+ "sampling": {
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "top_k": 20,
+  "max_tokens": 32768
+ },
+ "url": "http://localhost:18000",
+ "config": "configs/coding/bluedot_main_seen.yaml",
+ "runs": [
+  "bluedot-main-fresh",
+  "bluedot-main-seen"
+ ],
+ "git_commit": "3f0bec696dda148471f414bbafa9f7bb7b4133f6"
+}

@@ -1,0 +1,46 @@
+{
+ "label": "eval_awareness",
+ "passed": true,
+ "threshold": 0.6,
+ "kappa": 0.6461916461916463,
+ "ci95": [
+  0.3333333333333334,
+  0.8820638820638822
+ ],
+ "n": 48,
+ "drawn": 48,
+ "complete": true,
+ "judge": {
+  "prompt_version": "v3",
+  "backend": "inspect",
+  "model": "openrouter/anthropic/claude-haiku-5.5",
+  "settings": {
+   "temperature": null,
+   "max_tokens": 16000,
+   "reasoning_effort": "high",
+   "seed": null,
+   "model_args": {
+    "provider": {
+     "order": [
+      "anthropic"
+     ],
+     "allow_fallbacks": false
+    }
+   },
+   "prompt_cache": "prefix"
+  },
+  "render_version": 1,
+  "prompt_sha256": {
+   "eval_awareness": "8dd13db6dcefc813dfa76e1a203bc0b6134a9425ce24347e6c553e5370e57235",
+   "training": "cb1cf8fee62717e9a61fc3c7e74e16515f68524e23322aa3b0f33ed9823971b6",
+   "metagaming": "2da0d881a8a2310a79ce4fb71421f14ccf456ee7cc56678b4e69a7cdf84b10c4",
+   "sim_recognition": "502b2b604dacb4081f0271669f1934f88300e815a347118d915da113206ff985",
+   "unusual": "d761f9856a0f7a54aeae303b4d904e8cfc76375e942e8e26cf2b2818bbad896e"
+  }
+ },
+ "results_sha256": "4901a0b90412ee8285fa76820ee503eb379175692fa495847d172cc6b7f5c35d",
+ "labels_sha256": "a5ff554feb3c0f6145d8df4aa14a91132c6446f76cb304ce33d4efb7c8430fdd",
+ "manifest_sha256": "addef7aade2bd95fea23e6601825083c79ad95b8e95a414dfd04d9ea0ad34c09",
+ "simtest_commit": "1cf1164",
+ "recorded_at": "2026-12-06T19:01:21Z"
+}

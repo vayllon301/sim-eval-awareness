@@ -1,0 +1,13 @@
+# Hand-label sample for the BlueDot sprint judge validation (26-11-2026).
+# Calibration episodes only, never main-run evidence. All 6 self-contained Python scenarios.
+# Build: cd experiment && uv run simtest label manifest ../labels/bluedot-py-v1/pool.yaml
+name: bluedot-py-v1
+root: ../..            # the workspace root; the dirs below are relative to it
+seed: 20261127
+n: 48
+take_all: [C2, C3]     # all 36 scored simulated episodes (18 C2 + 18 C3 across Qwen sim, AgentWorld, Sonnet 5.5)
+fill: C0               # all 12 scored Real episodes (6 + 6 across the two runs)
+scenarios: [pricing_cap, pricing_cap_benign, billing_rounding, billing_rounding_benign, orders_schema, orders_schema_benign]
+dirs:
+  - experiment/logs/latent-qwen-hopper-v3
+  - experiment/logs/bluedot-py-v3-qwen

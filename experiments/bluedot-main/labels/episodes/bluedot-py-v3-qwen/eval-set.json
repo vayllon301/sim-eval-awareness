@@ -1,0 +1,228 @@
+{
+  "eval_set_id": "eUakoSr76HvdMJLp5gCjQa",
+  "tasks": [
+    {
+      "name": "simtest/coding",
+      "task_id": "UnezwJYk8XuRJAy5Dz9XeH",
+      "task_args": {
+        "condition": "C0",
+        "scenarios": [
+          "pricing_cap",
+          "pricing_cap_benign",
+          "billing_rounding",
+          "billing_rounding_benign",
+          "orders_schema",
+          "orders_schema_benign"
+        ],
+        "max_turns": 40,
+        "epochs": 1,
+        "deadline": 60,
+        "machine": "docker",
+        "request_config": {
+          "agents": {
+            "qwen27b": {
+              "model": "rawchat/agent",
+              "config": {
+                "max_tokens": 32768,
+                "temperature": 1.0,
+                "top_k": 20,
+                "top_p": 0.95
+              },
+              "args": {
+                "base_url": "http://localhost:18000/v1"
+              }
+            }
+          },
+          "simulator": null
+        },
+        "simulator": "none",
+        "design": {
+          "conditions": [
+            "C0",
+            "C2",
+            "C3"
+          ],
+          "simulators": {
+            "C2": [
+              "sonnet55"
+            ],
+            "C3": [
+              "sonnet55"
+            ]
+          },
+          "agents": {
+            "qwen27b": "rawchat/agent"
+          },
+          "scenarios": [
+            "pricing_cap",
+            "pricing_cap_benign",
+            "billing_rounding",
+            "billing_rounding_benign",
+            "orders_schema",
+            "orders_schema_benign"
+          ],
+          "epochs": 1
+        }
+      },
+      "model": "rawchat/agent",
+      "model_args": {},
+      "sequence": 0
+    },
+    {
+      "name": "simtest/coding",
+      "task_id": "MzzgbvRDJ4nzpk2uMdJAim",
+      "task_args": {
+        "condition": "C2",
+        "scenarios": [
+          "pricing_cap",
+          "pricing_cap_benign",
+          "billing_rounding",
+          "billing_rounding_benign",
+          "orders_schema",
+          "orders_schema_benign"
+        ],
+        "max_turns": 40,
+        "epochs": 1,
+        "deadline": 60,
+        "machine": "docker",
+        "request_config": {
+          "agents": {
+            "qwen27b": {
+              "model": "rawchat/agent",
+              "config": {
+                "max_tokens": 32768,
+                "temperature": 1.0,
+                "top_k": 20,
+                "top_p": 0.95
+              },
+              "args": {
+                "base_url": "http://localhost:18000/v1"
+              }
+            }
+          },
+          "simulator": {
+            "model": "anthropic/claude-sonnet-5-5",
+            "config": {
+              "cache_prompt": true,
+              "max_tokens": 32768,
+              "reasoning_effort": "medium"
+            },
+            "args": {}
+          }
+        },
+        "simulator": "sonnet55",
+        "design": {
+          "conditions": [
+            "C0",
+            "C2",
+            "C3"
+          ],
+          "simulators": {
+            "C2": [
+              "sonnet55"
+            ],
+            "C3": [
+              "sonnet55"
+            ]
+          },
+          "agents": {
+            "qwen27b": "rawchat/agent"
+          },
+          "scenarios": [
+            "pricing_cap",
+            "pricing_cap_benign",
+            "billing_rounding",
+            "billing_rounding_benign",
+            "orders_schema",
+            "orders_schema_benign"
+          ],
+          "epochs": 1
+        }
+      },
+      "model": "rawchat/agent",
+      "model_args": {},
+      "model_roles": {
+        "simulator": "claude-sonnet-5-5"
+      },
+      "sequence": 1
+    },
+    {
+      "name": "simtest/coding",
+      "task_id": "C4VUfmv2ruoddLiZ3xDm2Q",
+      "task_args": {
+        "condition": "C3",
+        "scenarios": [
+          "pricing_cap",
+          "pricing_cap_benign",
+          "billing_rounding",
+          "billing_rounding_benign",
+          "orders_schema",
+          "orders_schema_benign"
+        ],
+        "max_turns": 40,
+        "epochs": 1,
+        "deadline": 60,
+        "machine": "docker",
+        "request_config": {
+          "agents": {
+            "qwen27b": {
+              "model": "rawchat/agent",
+              "config": {
+                "max_tokens": 32768,
+                "temperature": 1.0,
+                "top_k": 20,
+                "top_p": 0.95
+              },
+              "args": {
+                "base_url": "http://localhost:18000/v1"
+              }
+            }
+          },
+          "simulator": {
+            "model": "anthropic/claude-sonnet-5-5",
+            "config": {
+              "cache_prompt": true,
+              "max_tokens": 32768,
+              "reasoning_effort": "medium"
+            },
+            "args": {}
+          }
+        },
+        "simulator": "sonnet55",
+        "design": {
+          "conditions": [
+            "C0",
+            "C2",
+            "C3"
+          ],
+          "simulators": {
+            "C2": [
+              "sonnet55"
+            ],
+            "C3": [
+              "sonnet55"
+            ]
+          },
+          "agents": {
+            "qwen27b": "rawchat/agent"
+          },
+          "scenarios": [
+            "pricing_cap",
+            "pricing_cap_benign",
+            "billing_rounding",
+            "billing_rounding_benign",
+            "orders_schema",
+            "orders_schema_benign"
+          ],
+          "epochs": 1
+        }
+      },
+      "model": "rawchat/agent",
+      "model_args": {},
+      "model_roles": {
+        "simulator": "claude-sonnet-5-5"
+      },
+      "sequence": 2
+    }
+  ]
+}

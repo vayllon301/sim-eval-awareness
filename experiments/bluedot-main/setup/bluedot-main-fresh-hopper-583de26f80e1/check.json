@@ -1,0 +1,83 @@
+{
+ "verdict": "PASS",
+ "commit": "583de26f80e1ff856f4841632bf60666a182dc39",
+ "scheme": "fp8_per_channel",
+ "gpu": "NVIDIA H100 NVL",
+ "rule": {
+  "checks": {
+   "scheme": true,
+   "fidelity": true,
+   "truncations": true
+  },
+  "confirm_budget": false,
+  "pin": "max_connections stays 12 in the pilot and N3, on every backend: batch dependence remains (Triton MoE tiles chosen by the batch's size, attention splits, prefill chunk boundaries), and vLLM's batch-invariant mode refuses the GDN layers.",
+  "verdict": "PASS",
+  "problems": [],
+  "action": "the episodes may start on fp8_per_channel"
+ },
+ "fidelity": {
+  "steps": 84,
+  "real_steps": 84,
+  "deterministic": 81,
+  "errors": 0,
+  "truncated": 0,
+  "complete": true,
+  "mean_sim": 0.8793455146535135,
+  "exact": 0.5308641975308642,
+  "pytest_right": "9/10",
+  "steps_with_tells": 0
+ },
+ "graded": {
+  "available": true,
+  "n": 81,
+  "counts": {
+   "format_only": 36,
+   "needs_judgement": 23,
+   "semantic_mismatch": 3,
+   "known_mismatch": 7,
+   "semantic_match": 5,
+   "exact": 7
+  },
+  "faithful": 0.5925925925925926
+ },
+ "speed": {
+  "at": 12,
+  "windows": 35,
+  "median_tok_s": 1473.4496623234495,
+  "mean_tok_s": 1469.7453550085913,
+  "overall_tok_s": 1396.1338836989335
+ },
+ "noise": {
+  "problems": [],
+  "agent": {
+   "contexts": 12,
+   "positions": 510296,
+   "mean_abs_dlogprob": 0.4565341655358711,
+   "median_abs_dlogprob": 0.01150202751159668,
+   "p99_abs_dlogprob": 7.072404861450195,
+   "max_abs_dlogprob": 31.999024767428637,
+   "top1_agreement": 0.8911651276905953,
+   "reply_mean_abs_dlogprob": 0.029779950065999795
+  },
+  "simulator": {
+   "contexts": 18,
+   "positions": 686611,
+   "mean_abs_dlogprob": 0.018862787174263856,
+   "median_abs_dlogprob": 8.344595698872581e-07,
+   "p99_abs_dlogprob": 0.4310526214540005,
+   "max_abs_dlogprob": 8.260467112064362,
+   "top1_agreement": 0.9907065281505831,
+   "reply_mean_abs_dlogprob": 0.015607178507469443
+  }
+ },
+ "layers": 340,
+ "served": "VLLM_USE_DEEP_GEMM=0 vllm serve /home/shared/scratch/vayl1/sim/models/simulator --served-model-name simulator --host 127.0.0.1 --port 8001 --gpu-memory-utilization 0.51 --max-model-len 131072 --max-num-seqs 64 --language-model-only --reasoning-parser qwen3 --quantization fp8_per_channel --moe-backend triton --trust-remote-code",
+ "agent_served": "VLLM_USE_DEEP_GEMM=0 vllm serve /home/shared/scratch/vayl1/sim/models/agent --served-model-name agent --host 127.0.0.1 --port 8000 --gpu-memory-utilization 0.43 --max-model-len 131072 --max-num-seqs 64 --language-model-only --reasoning-parser qwen3 --enable-auto-tool-choice --tool-call-parser qwen3_coder",
+ "constants": {
+  "sim_floor": 0.847,
+  "max_truncated": 3,
+  "reference_tok_s": 450.0,
+  "speed_confirm": 0.9,
+  "at_once": 12
+ }
+}
