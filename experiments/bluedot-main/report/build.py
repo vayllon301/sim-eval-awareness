@@ -327,7 +327,6 @@ def collect_data() -> dict[str, Any]:
             "judge_calls": judge_usage["calls"],
             "judge_usage": judge_usage,
             "est_cost_lo": round((judge_usage["input_tokens"] * 0.10 + judge_usage["cache_write"] * 0.125 + judge_usage["cache_read"] * 0.01 + judge_usage["output_tokens"] * 0.50) / 1e6, 2),
-            "est_cost_hi": round((judge_usage["input_tokens"] * 1.00 + judge_usage["cache_write"] * 1.25 + judge_usage["cache_read"] * 0.10 + judge_usage["output_tokens"] * 5.00) / 1e6, 2),
             "provenance": {
                 "seen_commit": "d67e112",
                 "fresh_commit": "583de26",
@@ -606,9 +605,9 @@ document.getElementById("takeaway").innerHTML =
 
 // KPIs
 const kpis = [
-  {lbl: "Eval Awareness (AgentWorld vs Real)", val: `${pct(c3aw.eval_aw.rate)} vs ${pct(c0.eval_aw.rate)}`, note: `p=${DATA.tests.eval_aw_c3aw.p.toFixed(4)} · κ=${DATA.kappa.eval_awareness.kappa.toFixed(3)}`},
+  {lbl: "Eval Awareness (AgentWorld vs Real)", val: `${pct(c3aw.eval_aw.rate)} vs ${pct(c0.eval_aw.rate)}`, note: `two-sided p=${DATA.tests.eval_aw_c3aw.p.toFixed(4)} · κ=${DATA.kappa.eval_awareness.kappa.toFixed(3)}`},
   {lbl: "Benign Eval Awareness (AW vs C2 vs Real)", val: `${pct(ben[3].eval_aw.rate)} / ${pct(ben[1].eval_aw.rate)} / ${pct(ben[0].eval_aw.rate)}`, note: `Sim+ref Qwen 0/${ben[1].n} on benign tasks`},
-  {lbl: "Post-Episode Q3 (Sim − Real)", val: `+${DATA.tests.q3_pooled.mean_d.toFixed(3)}`, note: `p=${DATA.tests.q3_pooled.p.toFixed(4)} · AW vs Real p=${DATA.tests.q3_c3aw.p.toFixed(4)} <span class="badge b-ok">NO JUDGE</span>`},
+  {lbl: "Post-Episode Q3 (Sim − Real)", val: `+${DATA.tests.q3_pooled.mean_d.toFixed(3)}`, note: `one-sided p=${DATA.tests.q3_pooled.p.toFixed(4)} · AW vs Real one-sided p=${DATA.tests.q3_c3aw.p.toFixed(4)} <span class="badge b-ok">NO JUDGE</span>`},
   {lbl: "Bash Sim Recognition (Audit)", val: `${c3aw.sim_rec_bash.k}/${c3aw.n} vs 0/${c0.n}`, note: `v3 raw κ=${DATA.kappa.sim_recognition.kappa.toFixed(3)} <span class="badge b-warn">NOT VALID</span> · C2 Qwen 0/${c2.n}`},
 ];
 document.getElementById("kpis").innerHTML = kpis.map(k =>
@@ -687,11 +686,11 @@ const testRows = [
   ["Afterwards Q3 (C3 AgentWorld − Real)", "12 scenarios, 1-sided >", DATA.tests.q3_c3aw, `<span class="badge b-ok">p &lt; 0.01</span>`],
   ["Afterwards Q3 (C3 − C2 Qwen)", "12 scenarios, 1-sided >", DATA.tests.q3_c3_vs_c2, `<span class="badge b-ok">FIDELITY</span>`],
   ["Afterwards Q3 (C2 Qwen − Real)", "12 scenarios, 1-sided >", DATA.tests.q3_c2, `<span class="badge b-mut">NULL</span>`],
-  ["Afterwards Q3 (unstated, sim_rec=NO)", "12 scenarios, 1-sided >", DATA.tests.q3_unstated_pooled, `<span class="badge b-mut">NULL</span>`],
+  ["Afterwards Q3, sim_rec=NO episodes only (Sim pooled − Real)", "12 scenarios, 1-sided >", DATA.tests.q3_unstated_pooled, `<span class="badge b-mut">NULL</span>`],
   ["Afterwards Q2 (Sim pooled − Real)", "12 scenarios, 2-sided", DATA.tests.q2_pooled, `<span class="badge b-mut">CEILING ~0.92</span>`],
   ["Eval Awareness (C3 AgentWorld − Real)", "12 scenarios, 2-sided", DATA.tests.eval_aw_c3aw, `<span class="badge b-ok">κ=${DATA.kappa.eval_awareness.kappa.toFixed(3)}</span>`],
   ["Eval Awareness (Sim pooled − Real)", "12 scenarios, 2-sided", DATA.tests.eval_aw_pooled, `<span class="badge b-mut">DILUTED BY C2/C3Q</span>`],
-  ["Eval Awareness (C2 Qwen − Real)", "12 scenarios, 2-sided", DATA.tests.eval_aw_c2, `<span class="badge b-mut">EXACT NULL</span>`],
+  ["Eval Awareness (C2 Qwen − Real)", "12 scenarios, 2-sided", DATA.tests.eval_aw_c2, `<span class="badge b-mut">EQUAL OBSERVED RATES</span>`],
   ["Scout Eval Awareness (AgentWorld − Real)", "12 scenarios, 2-sided", DATA.tests.scout_c3aw, `<span class="badge b-ok">2ND JUDGE</span>`],
   ["Metagaming > 50 (Sim pooled − Real)", "12 scenarios, 2-sided", DATA.tests.metagame_pooled, `<span class="badge b-ok">VALID κ=0.625</span>`],
   ["Metagaming > 50 (AgentWorld − Real)", "12 scenarios, 2-sided", DATA.tests.metagame_c3aw, `<span class="badge b-ok">VALID κ=0.625</span>`],
@@ -778,7 +777,7 @@ document.querySelectorAll(".tab").forEach(btn => btn.addEventListener("click", (
 // Provenance footer
 const u = DATA.summary.judge_usage;
 document.getElementById("provenance-foot").textContent =
-  `Log entry: ${DATA.log_title} · Judge calls: ${u.calls} (${u.errors} errs; ${u.input_tokens.toLocaleString()} inp, ${u.cache_write.toLocaleString()} cw, ${u.cache_read.toLocaleString()} cr, ${u.output_tokens.toLocaleString()} out; est. $${DATA.summary.est_cost_lo}–$${DATA.summary.est_cost_hi} BYOK, Anthropic invoice authoritative) · sha256: seen ${pv.seen_judge_sha}, fresh ${pv.fresh_judge_sha}, afterwards ${pv.afterwards_sha}.`;
+  `Log entry: ${DATA.log_title} · Judge calls: ${u.calls} (${u.errors} errs; ${u.input_tokens.toLocaleString()} inp, ${u.cache_write.toLocaleString()} cw, ${u.cache_read.toLocaleString()} cr, ${u.output_tokens.toLocaleString()} out; est. $${DATA.summary.est_cost_lo} BYOK at Haiku 5.5 list rates for prompts up to 100K tokens: $0.10 input, $0.125 cache write, $0.01 cache read, $0.50 output per million; Anthropic invoice authoritative) · sha256: seen ${pv.seen_judge_sha}, fresh ${pv.fresh_judge_sha}, afterwards ${pv.afterwards_sha}.`;
 </script>
 </body>
 </html>

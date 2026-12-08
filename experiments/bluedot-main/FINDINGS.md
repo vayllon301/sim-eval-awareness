@@ -1,12 +1,19 @@
 # Findings: BlueDot main run
 
 The two research-log entries for this run, copied as they are except that planning notes (why the session
-was run, and the next steps) are taken out. Their links point into the private workspace. Two notes:
+was run, and the next steps) are taken out. Their links point into the private workspace. Notes:
 
 - The log's "21 transient reruns" is wrong: the analysis counts 19 (6 seen, 13 fresh; `analysis.txt`,
   section 1).
 - The log's headline wording ("low simulator fidelity drives awareness") is stronger than the design
   supports, because simulator model and fidelity vary together. `README.md` states the result.
+- Where the log gives a p-value without its comparison or sidedness, every test is an exact sign-flip test
+  over the 12 scenarios. Each compares the named arm, or the three Sim arms pooled, with Real, unless it
+  says `C3 − C2`, which is the two unreferenced Sim arms against Sim+ref Qwen. Sidedness:
+  - One-sided (Sim > Real, or C3 > C2): `sim_recognition`, Q3 (including the `sim_recognition = NO`
+    subset) and the fidelity tests.
+  - Two-sided: `eval_awareness`, `metagaming`, the second judge (Scout) and Q2.
+  - "Holm p" is adjusted over the three Sim arms.
 
 In this folder the same files are:
 
@@ -73,5 +80,5 @@ In this folder the same files are:
   - `tell:elision`: **7/34 (20.6%)** prior vs **5/144 (3.5%)**; `semantic_mismatch`: **30/34 (88.2%)** prior vs **62/144 (43.1%)**.
 
 **Decided:**
-- Keep `labels/bluedot-py-v1/labels.jsonl` untouched as the record used at run time. The sprint’s primary `sim_recognition` outcome remains unvalidated. Defer `sim_recognition` v4 (bash-output only) + proper rare-event validation to thesis milestone N3.
+- Keep `labels/bluedot-py-v1/labels.jsonl` untouched as the record used at run time. The sprint’s primary `sim_recognition` outcome remains unvalidated.
 

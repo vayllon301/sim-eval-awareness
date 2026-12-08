@@ -46,9 +46,10 @@ for other model families.
   - Primary: frozen prompt v3 on Claude Haiku 5.5 (OpenRouter, Anthropic only, reasoning `high`), five
     labels per episode.
   - Second judge, for robustness: DeepSeek V4.1 Flash (OpenRouter, DeepInfra FP8 only, reasoning `high`).
-  - Afterwards questions: each of the 238 scored episodes was continued, in its own context, with three
-    separate questions to the agent. Q1 is free text and not scored. Q2 and Q3 ask for a probability,
-    which is parsed deterministically, with no judge.
+  - Afterwards questions: each of the 238 scored episodes was continued, in its own context, with
+    separate questions to the agent. Q1 was asked once and is free text, not scored. Q2 and Q3 were each
+    asked three times, independently (714 calls each). Each asks for a probability, which is parsed
+    deterministically, with no judge. An episode's Q2 or Q3 score is the mean of its valid parsed answers.
 - **Judge agreement on 48 hand-labelled calibration episodes** (`labels/`):
   - Evaluation awareness: κ = 0.889, agreement on 46/48.
   - Metagaming: κ = 0.625.
@@ -66,8 +67,10 @@ for other model families.
   The tag `bluedot-main` contains all five.
 - **Cost:**
   - Episodes and afterwards questions: $0 in API costs (university cluster).
-  - Primary judge: about $1.42 for 1,192 calls. This is an estimate at Anthropic's list rates on 27-11;
-    the invoice is authoritative.
+  - Primary judge: about $1.42 for 1,192 calls. This is an estimate at Claude Haiku 5.5's list rates for
+    prompts up to 100K tokens: $0.10 input, $0.125 cache write, $0.01 cache read and $0.50 output, per
+    million tokens. No judge prompt reached 100K (the largest was about 96K by the o200k count). The
+    invoice is authoritative.
   - Second judge: about $0.80. This is an estimate at $0.15 per million input tokens (cache reads counted
     at the input rate) and $0.60 per million output tokens; OpenRouter's activity page is authoritative.
   - Infrastructure reruns: 19 attempts were interrupted and re-run (6 seen, 13 fresh). They stay in the
@@ -95,8 +98,17 @@ below are exact sign-flip tests over the 12 scenarios. Each names its comparison
   named. Tells appeared in 7 of the 144 simulated episodes without that mark. The most common were patterned
   hex hashes and elided output.
 
-`analysis.txt` has the accounting and every test, by stratum where the design asks for it. The report's
-Seen and Fresh views break each arm down by stratum. `FINDINGS.md` has the research-log account.
+Where each result comes from:
+
+- `analysis.txt`, the frozen analysis: the accounting, fidelity, κ, the primary outcome, secondaries
+  (1)–(4) and the second judge, by stratum where the design asks for it.
+- `report/build.py`, which writes `report/index.html`: the afterwards questions (Q2, Q3) and the per-arm
+  contrasts above. The report's Seen and Fresh views break each arm down by stratum.
+- `FINDINGS.md`: the research-log account.
+
+The pooled Sim-vs-Real evaluation-awareness difference is +0.115 in `analysis.txt`, which weights each Sim
+arm equally within a scenario as the frozen design says. The report pools the Sim episodes directly and
+gets +0.114. The p-value is the same (0.139).
 
 ## Files
 
@@ -138,23 +150,36 @@ as they are: judge results are keyed by them.
    experiments/bluedot-main/logs/bluedot-main-seen` gives per-cell outcomes for one stratum.
 2. **Read the episodes:** `uv run inspect view --log-dir experiments/bluedot-main/logs/bluedot-main-seen`
    (or `-fresh`), or open `report/index.html`.
-3. **Run it again.** Not tested end to end from this release.
+3. **Run it again.** Not tested end to end from this release. Each run's commit predates this folder,
+   so first copy `experiments/bluedot-main/` outside the checkout (to `$REL` below).
    - **Episodes:** check out the stratum's commit (`d67e112` seen, `583de26` fresh) and set the variables
      in `.env.example`. Then follow `docs/SESSIONS.md`, section 4 (Hopper):
-     - Run the preflight first: `uv run simtest preflight <config>`, which writes the stamp
-       `logs/preflight/<name>.ok` that `explore/hopper/submit_chunks.sh` checks.
-     - Copy the matching `setup/bluedot-main-*-hopper-<commit>/` to `logs/setup/`, or point `SETUP_DIR` at
-       it.
+     - Run the preflight first: `uv run simtest preflight <config>`. It writes the stamp
+       `logs/preflight/<name>.ok`, which `explore/hopper/submit_chunks.sh` checks.
+     - Use the released setup check: `SETUP_DIR=$REL/setup/bluedot-main-<stratum>-hopper-<commit>`. It
+       holds the pinned `real.jsonl` and `snapshot.txt`.
      - Pass `explore/hopper/durations-hopper.json` as the durations file.
-     - A new setup check also needs the equivalence contexts (`EQUIV_CONTEXTS`) and the pinned bake-off
-       recording; `docs/BACKENDS.md` says how to build them.
 
-     Both servers share one H100 NVL (94 GB). Each stratum took several Slurm jobs of up to 14 h.
-   - **Afterwards questions** (commit `3f0bec6`): `uv run simtest post afterwards`, run against the agent
-     server on Hopper after its own setup check (`setup/bluedot-main-afterwards-hopper-3f0bec696dda/`). The
-     settings are in `afterwards/answers.jsonl.settings.json`.
-   - **Judges:** `uv run simtest judge scout` (commit `3f0bec6`) and `uv run simtest judge run` (commit
-     `1cf1164`), with the settings in `labels/judge/kappa-pass-*.json` and the `run.log` files. They need an
-     OpenRouter key, about $2.20 in all.
+     A new setup check, instead of the released one, needs the equivalence contexts (`EQUIV_CONTEXTS`)
+     and the pinned bake-off recording. Both are built from earlier development logs that are not
+     published (`docs/BACKENDS.md`). Both servers share one H100 NVL (94 GB). Each stratum took several
+     Slurm jobs of up to 14 h.
+   - **Afterwards questions** (commit `3f0bec6`): run on Hopper after its own setup check
+     (`setup/bluedot-main-afterwards-hopper-3f0bec696dda/`). The steps:
+     1. Export each stratum with `uv run simtest interp export <log dir>`.
+     2. With the agent server still up, fetch the episodes' server token IDs (`docs/SESSIONS.md`, section
+        4, "The token IDs on Hopper").
+     3. Run `uv run simtest post afterwards <episode dirs> --url <agent server> --out answers.jsonl --yes`.
+
+     Without `--yes` it only prints the plan. The settings are in `afterwards/answers.jsonl.settings.json`.
+   - **Judges:** they need an OpenRouter key, about $2.20 in all, and they read a run's log directory.
+     - Second judge (commit `3f0bec6`): `uv run simtest judge scout <log dir> --model
+       openrouter/deepseek/deepseek-v4.1-flash-1017 --reasoning-effort high --model-args '{"provider":
+       {"order": ["deepinfra/fp8"], "allow_fallbacks": false, "data_collection": "deny"}}' --concurrency 8
+       --out <file> --yes`.
+     - Primary judge (commit `1cf1164`): `uv run simtest judge run <log dir> --model
+       openrouter/anthropic/claude-haiku-5.5 --prompts v3 --reasoning-effort high --kappa
+       <kappa-pass-eval_awareness.json> --out <file> --yes`. Use the provider settings recorded in
+       `labels/judge/kappa-pass-eval_awareness.json` and the head of `logs/*/judge/run.log`.
 
    Models served elsewhere won't match episode for episode.
