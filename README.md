@@ -25,6 +25,15 @@ rewrote the real output (`C1` without the history, the old `C2` with it), were d
 The agent's commands also run in a real "shadow" container in every condition, so
 behaviour is measured on real state.
 
+## Results
+
+- **BlueDot main run** (December 2026, exploratory): with the least faithful simulator the agent said it
+  might be under evaluation in 60% of episodes, against 28% in real Docker; the most faithful simulator
+  matched Docker. [Results page](https://vayllon301.github.io/sim-eval-awareness/bluedot-main/results.html) · [folder and caveats](experiments/bluedot-main/)
+
+Every finished experiment's findings pages are served at
+[vayllon301.github.io/sim-eval-awareness](https://vayllon301.github.io/sim-eval-awareness/).
+
 ## What is here
 
 | Path | What |

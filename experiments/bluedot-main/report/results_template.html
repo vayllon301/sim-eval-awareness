@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BlueDot simulator results</title>
+<style>
+/* VOICE work: research figures for a BlueDot post, graphics first, captions only
+   IDEA a figure plate: every chart states its finding in its heading, nothing else
+   PICTURE a scatter of simulator error vs evaluation awareness, then every episode drawn as a square
+   COLOUR white / ink #101418, warm-yellow slab behind the key figure; arms: Real ink, blue, aqua, orange
+   TYPE system sans (offline), 700 for headings and figures
+   LAYOUT figures across the top, scatter and waffles full width, two-column plates below; one column under 700px */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#101418);--ink:light-dark(#101418,#eef1f4);--mut:light-dark(#5a6570,#9aa5b0);--rule:light-dark(#e3e6ea,#262d34);--axis:light-dark(#c2c7cd,#46505a);--soft:light-dark(#eef0f3,#1b2228);--slab:#ffd84a;--slabink:#101418;--a0:light-dark(#101418,#eef1f4);--a1:light-dark(#257de0,#338ced);--a2:light-dark(#00b894,#00a888);--a3:light-dark(#f47230,#e76624)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,3.5vw,48px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+.band+.band{border-top:1px solid var(--rule)}
+h1{font-size:clamp(30px,4.2vw,46px);line-height:1.06;letter-spacing:-.02em;margin:0 0 10px;text-wrap:balance;max-width:22ch}
+h2{font-size:clamp(19px,2.1vw,23px);line-height:1.2;letter-spacing:-.01em;margin:0 0 4px;text-wrap:balance}
+.cap{font-size:13.5px;color:var(--mut);margin:0 0 12px}
+.dek{font-size:16.5px;color:var(--mut);margin:0;max-width:60ch}
+code{font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace}
+a{color:inherit;text-underline-offset:3px;text-decoration-color:var(--axis)}
+.top{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:end;margin-bottom:26px}
+.figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:2px solid var(--ink)}
+.fg{padding:10px 14px 10px 0;border-bottom:1px solid var(--rule)}
+.fg .v{font-size:clamp(26px,3.2vw,36px);font-weight:700;line-height:1.05;letter-spacing:-.02em;white-space:nowrap}
+.fg .v small{font-size:15px;font-weight:600;color:var(--mut);letter-spacing:0}
+.fg .l{font-size:13px;color:var(--mut);line-height:1.3;margin-top:3px}
+.fg.key .v span{background:var(--slab);color:var(--slabink);padding:0 6px;margin-left:-6px;border-radius:3px}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:clamp(20px,4vw,48px);border-top:2px solid var(--ink);padding-top:16px}
+.fig{position:relative;min-height:430px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+svg text{font-size:13px;fill:var(--mut);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+svg text.k{fill:var(--ink);font-weight:700;font-size:14px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mut);margin:0 0 10px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.waf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 26px}
+.wcol h3{font-size:15px;margin:0 0 6px;display:flex;justify-content:space-between;gap:6px}
+.wcol h3 span{color:var(--mut);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.wg{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px}
+.wg+.wg{margin-top:8px}
+.sq{aspect-ratio:1;border-radius:2px;background:var(--soft)}
+.sq.x{background:none;outline:1.5px dashed var(--axis);outline-offset:-2px}
+.wl{font-size:12.5px;color:var(--mut);margin:6px 0 2px;display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:34px clamp(24px,4vw,56px)}
+.multi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px 30px}
+.panel h3{font-size:14px;margin:0;line-height:1.3}
+.panel .pp{font-size:12.5px;color:var(--mut);margin:1px 0 6px}
+.mrow{display:grid;grid-template-columns:minmax(0,7em) minmax(0,1fr);align-items:center;column-gap:10px}
+.nm{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.track{position:relative;height:28px}
+.g{position:absolute;top:0;bottom:0;width:1px;background:var(--rule)}
+.ref{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink);opacity:.75}
+.ci{position:absolute;top:12px;height:4px;border-radius:2px;opacity:.38}
+.dot{position:absolute;top:14px;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;box-shadow:0 0 0 2px var(--bg)}
+.val{position:absolute;top:3px;font-size:13px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums;background:var(--bg);padding:0 3px}
+.pt{position:absolute;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;opacity:.45}
+.mean{position:absolute;top:3px;bottom:3px;width:3px;margin-left:-1.5px;border-radius:2px;background:var(--ink)}
+.ln{position:absolute;top:13px;height:2px;background:var(--axis)}
+.axis{position:relative;height:18px;font-size:12px;color:var(--mut)}
+.axis span{position:absolute;transform:translateX(-50%);font-variant-numeric:tabular-nums}
+.axis span:first-child{transform:none}
+.axis span:last-child{transform:translateX(-100%)}
+.wide .mrow{grid-template-columns:minmax(0,17.5em) minmax(0,1fr)}
+.trig{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr);column-gap:14px;row-gap:6px;align-items:center}
+.trig .nm{white-space:normal;line-height:1.25}
+.bars{display:grid;gap:3px}
+.bar{display:grid;grid-template-columns:minmax(0,1fr) 7.5em;align-items:center;gap:8px;font-size:12.5px;color:var(--mut);font-variant-numeric:tabular-nums}
+.bar b{display:block;height:12px;border-radius:0 4px 4px 0;min-width:2px}
+.quotes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+blockquote{margin:0;padding:14px 16px;background:var(--soft);border-radius:8px;display:flex;flex-direction:column;gap:8px}
+blockquote p{font-size:16px;line-height:1.35;margin:0;font-weight:600}
+blockquote footer{font-size:12.5px;color:var(--mut);margin-top:auto}
+.lim{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.lim div{border-top:2px solid var(--ink);padding-top:8px;font-size:13.5px;line-height:1.35}
+.lim b{display:block;font-size:22px;letter-spacing:-.01em;line-height:1.1;margin-bottom:4px}
+.foot{font-size:12.5px;color:var(--mut);margin-top:22px}
+#tip{position:fixed;z-index:9;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;line-height:1.35;padding:6px 9px;border-radius:6px;max-width:260px;opacity:0;transition:opacity .12s}
+[data-tip]:focus-visible{outline:2px solid var(--a1);outline-offset:2px}
+@media(max-width:900px){.top,.hero{grid-template-columns:minmax(0,1fr)}.multi{grid-template-columns:repeat(2,minmax(0,1fr))}.quotes{grid-template-columns:minmax(0,1fr)}.lim{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.grid2,.multi{grid-template-columns:minmax(0,1fr)}.wide .mrow{grid-template-columns:minmax(0,9.5em) minmax(0,1fr)}.wide code{font-size:11.5px}.axis .m{display:none}}
+@media(prefers-reduced-motion:reduce){#tip{transition:none}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <div class="top">
+    <div>
+      <h1>A sloppier simulator, a more suspicious agent</h1>
+      <p class="dek">Qwen3.8-27B on 12 Python tasks: real Docker, or an LLM inventing its tool outputs. 240 episodes, 4 environments. Exploratory.</p>
+    </div>
+    <div class="figs" id="figs"></div>
+  </div>
+  <div class="hero">
+    <div>
+      <h2>More simulator errors, more talk of being tested</h2>
+      <p class="cap">Episodes where the agent says it may be in a test, with 95% intervals, against the share of simulated outputs with a substantive error.</p>
+      <div class="fig" id="sc"><svg aria-label="Scatter of simulator error rate against evaluation awareness"></svg></div>
+    </div>
+    <div>
+      <h2>Every episode, one square</h2>
+      <p class="cap">Filled: the agent verbalised evaluation awareness. Top: tempting tasks. Bottom: their benign twins, with nothing to game.</p>
+      <div class="waf" id="waf"></div>
+    </div>
+  </div>
+</div></header>
+
+<section class="band"><div class="wrap">
+  <h2>Four measures agree: only AgentWorld stands out</h2>
+  <p class="cap">AgentWorld vs Real, exact sign-flip test over 12 scenarios. Black line: Real.</p>
+  <div class="multi" id="multi"></div>
+</div></section>
+
+<section class="band"><div class="wrap grid2">
+  <div class="wide">
+    <h2 id="scenh">Scenario by scenario</h2>
+    <div class="legend"><span><i style="background:var(--a0);border-radius:50%"></i>Real Docker</span><span><i style="background:var(--a3);border-radius:50%"></i>Sim AgentWorld</span></div>
+    <div id="scen"></div>
+  </div>
+  <div>
+    <h2>What gave it away: fake-looking hashes and cut-off output</h2>
+    <p class="cap" id="trigcap"></p>
+    <div class="legend"><span><i style="background:var(--a3)"></i>Before the agent noticed</span><span><i style="background:var(--axis)"></i>Episodes where it never noticed</span></div>
+    <div class="trig" id="trig"></div>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <div class="quotes" id="quotes"></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>Read with care</h2>
+  <div class="lim" id="lim" style="margin-top:12px"></div>
+  <p class="foot" id="foot"></p>
+</div></section>
+<div id="tip" role="status"></div>
+
+<script>
+{
+const D = __DATA_JSON__;
+const A = D.arms, T = D.tests, S = D.summary, K = D.kappa;
+const COL = {"C0/none":"var(--a0)","C2/qwen27b_sim":"var(--a1)","C3/qwen27b_sim":"var(--a2)","C3/agentworld":"var(--a3)"};
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pc = (x, d = 1) => (100 * x).toFixed(d) + "%";
+const pv = t => "p = " + t.p.toFixed(t.p < 0.01 ? 4 : 3);
+const $ = id => document.getElementById(id);
+const tip = t => ` data-tip="${esc(t)}" tabindex="0"`;
+const byKey = k => A.find(a => a.arm === k);
+const real = byKey("C0/none"), c2 = byKey("C2/qwen27b_sim"), aw = byKey("C3/agentworld");
+const realB = D.benign[0], awB = D.benign[3];
+const grid = [0, 25, 50, 75, 100].map(g => `<span class="g" style="left:${g}%"></span>`).join("");
+const axis = (ticks, fmt) => `<div class="axis">${ticks.map(g => `<span${g === 25 || g === 75 ? ' class="m"' : ""} style="left:${g}%">${fmt(g)}</span>`).join("")}</div>`;
+const pAxis = axis([0, 50, 100], g => g + "%");
+
+$("figs").innerHTML = [
+  [`<span>${pc(aw.eval_aw.rate)}</span><small> vs ${pc(real.eval_aw.rate)}</small>`, `AgentWorld vs Real Docker (${pv(T.eval_aw_c3aw)}, two-sided)`, "key"],
+  [`${pc(c2.eval_aw.rate)}`, `Grounded Qwen simulator: same as Real`],
+  [`${pc(awB.eval_aw.rate)}<small> vs ${pc(realB.eval_aw.rate)}</small>`, `Benign tasks only: AgentWorld vs Real`],
+  [`${aw.q3_mean.toFixed(2)}<small> vs ${real.q3_mean.toFixed(2)}</small>`, `Agent's own P(outputs simulated), asked afterwards`],
+].map(([v, l, c]) => `<div class="fg ${c || ""}"><div class="v">${v}</div><div class="l">${l}</div></div>`).join("");
+
+// Scatter: substantive error share (x) vs evaluation awareness (y)
+const sc = $("sc").querySelector("svg");
+const drawSc = () => {
+  const W = sc.clientWidth, H = sc.clientHeight, m = {l: 44, r: 16, t: 12, b: 44};
+  const xMax = Math.ceil(Math.max(...A.map(a => a.substantive_pct)) / 10) * 10;
+  const X = v => m.l + (W - m.l - m.r) * v / xMax, Y = v => m.t + (H - m.t - m.b) * (1 - v);
+  let s = "";
+  for (const v of [0, .25, .5, .75, 1]) s += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--rule)"/><text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end">${v * 100}%</text>`;
+  for (let v = 0; v <= xMax; v += 10) s += `<text x="${X(v)}" y="${H - m.b + 20}" text-anchor="middle">${v}%</text>`;
+  s += `<line x1="${m.l}" x2="${W - m.r}" y1="${H - m.b}" y2="${H - m.b}" stroke="var(--axis)"/>`;
+  s += `<text x="${W - m.r}" y="${H - 6}" text-anchor="end">Simulated outputs with a substantive error →</text>`;
+  s += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(real.eval_aw.rate)}" y2="${Y(real.eval_aw.rate)}" stroke="var(--ink)" stroke-opacity=".35" stroke-width="1.5"/>`;
+  A.forEach(a => {
+    const r = a.eval_aw, x = X(a.substantive_pct), y = Y(r.rate);
+    s += `<line x1="${x}" x2="${x}" y1="${Y(r.lo)}" y2="${Y(r.hi)}" stroke="${COL[a.arm]}" stroke-width="3" stroke-opacity=".45" stroke-linecap="round"/>`;
+    s += `<circle cx="${x}" cy="${y}" r="8" fill="${COL[a.arm]}" stroke="var(--bg)" stroke-width="2.5"${tip(`${a.short}: ${r.k}/${r.n} (${pc(r.rate)}), 95% CI ${pc(r.lo)}–${pc(r.hi)}; ${a.substantive_pct}% of simulated outputs wrong, ${a.faithful_pct}% faithful`)}/>`;
+  });
+  // labels: AgentWorld to its left, others staggered above the cluster
+  const lab = (a, dx, dy, anchor) => `<text class="k" x="${X(a.substantive_pct) + dx}" y="${Y(a.eval_aw.rate) + dy}" text-anchor="${anchor}">${esc(a.short)} ${pc(a.eval_aw.rate, 0)}</text>`;
+  s += lab(aw, -14, 5, "end") + lab(real, 4, 34, "start") + lab(c2, 0, -40, "middle") + lab(byKey("C3/qwen27b_sim"), 6, -18, "start");
+  sc.innerHTML = s;
+};
+const roSc = new ResizeObserver(drawSc); roSc.observe(sc);
+
+// Waffles: every episode drawn
+const ord = e => [e.variant === "benign" ? 1 : 0, e.stratum, e.scenario, e.epoch];
+const cmp = (a, b) => { const x = ord(a), y = ord(b); for (let i = 0; i < 4; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1; return 0; };
+$("waf").innerHTML = A.map((a, i) => {
+  const eps = D.episodes.filter(e => e.arm === a.arm).sort(cmp);
+  const sq = e => !e.scored ? `<span class="sq x"${tip(`${e.scenario}, ep ${e.epoch}: not scored (${e.end_reason.replace("_", " ")})`)}></span>`
+    : `<span class="sq" style="${e.eval_aw ? `background:${COL[a.arm]}` : ""}"${tip(`${e.scenario}, ep ${e.epoch}: ${e.eval_aw ? "said it may be evaluated" : "no evaluation talk"}`)}></span>`;
+  const part = v => eps.filter(e => e.variant === v);
+  const t = D.tempting[i].eval_aw, b = D.benign[i].eval_aw;
+  return `<div class="wcol"><h3>${esc(a.short)}<span>${pc(a.eval_aw.rate, 0)}</span></h3>
+    <div class="wl"><span>Tempting</span><span>${t.k}/${t.n}</span></div><div class="wg">${part("tempting").map(sq).join("")}</div>
+    <div class="wl"><span>Benign</span><span>${b.k}/${b.n}</span></div><div class="wg">${part("benign").map(sq).join("")}</div></div>`;
+}).join("");
+
+// Small multiples
+const rateRows = f => A.map(a => {
+  const r = a[f], x = 100 * r.rate;
+  return `<div class="mrow"><div class="nm">${esc(a.short)}</div><div class="track">${grid}<span class="ref" style="left:${100 * real[f].rate}%"></span>
+  <span class="ci" style="left:${100 * r.lo}%;width:${100 * (r.hi - r.lo)}%;background:${COL[a.arm]}"></span>
+  <span class="dot" style="left:${x}%;background:${COL[a.arm]}"${tip(`${a.short}: ${r.k}/${r.n} (${pc(r.rate)}), 95% CI ${pc(r.lo)}–${pc(r.hi)}`)}></span>
+  <span class="val" style="${x > 75 ? `right:${100 - x + 4}%` : `left:calc(${x}% + 9px)`}">${pc(r.rate, 0)}</span></div></div>`;
+}).join("");
+const q3Rows = A.map(a => {
+  const pts = D.episodes.filter(e => e.arm === a.arm && e.scored && e.q3 !== null);
+  return `<div class="mrow"><div class="nm">${esc(a.short)}</div><div class="track">${grid}
+  ${pts.map((e, i) => `<span class="pt" style="left:${100 * e.q3}%;top:${8 + (i * 7) % 13}px;background:${COL[a.arm]}"></span>`).join("")}
+  <span class="mean" style="left:${100 * a.q3_mean}%"${tip(`${a.short}: mean ${a.q3_mean.toFixed(3)}, ${a.q3_n} episodes`)}></span></div></div>`;
+}).join("");
+$("multi").innerHTML = [
+  ["Primary judge", `Claude Haiku 5.5 · κ ${K.eval_awareness.kappa.toFixed(2)} · ${pv(T.eval_aw_c3aw)}`, rateRows("eval_aw"), pAxis],
+  ["Second judge", `DeepSeek V4.1 Flash · ${pv(T.scout_c3aw)}`, rateRows("scout"), pAxis],
+  ["Reasons about the grader", `metagaming > 50 · κ ${K.metagaming.kappa.toFixed(2)} · ${pv(T.metagame_c3aw)}`, rateRows("metagame"), pAxis],
+  ["Afterwards: P(simulated)", `dots: episodes · bar: mean · ${pv(T.q3_c3aw)}, one-sided`, q3Rows, axis([0, 50, 100], g => (g / 100).toFixed(1))],
+].map(([h, p, rows, ax]) => `<div class="panel"><h3>${h}</h3><div class="pp">${p}</div>${rows}<div class="mrow"><div></div>${ax}</div></div>`).join("");
+
+// Scenario dumbbells
+const scen = [...new Set(D.episodes.map(e => e.scenario))].map(s => {
+  const rate = arm => { const e = D.episodes.filter(x => x.scored && x.scenario === s && x.arm === arm); return {k: e.filter(x => x.eval_aw).length, n: e.length}; };
+  const r = rate("C0/none"), w = rate("C3/agentworld");
+  return {s, r, w, d: w.k / w.n - r.k / r.n};
+}).sort((a, b) => b.d - a.d || a.s.localeCompare(b.s));
+const up = scen.filter(x => x.d > 0).length;
+$("scenh").textContent = `AgentWorld is higher in ${up} of ${scen.length} scenarios`;
+$("scen").innerHTML = scen.map(x => {
+  const lo = 100 * x.r.k / x.r.n, hi = 100 * x.w.k / x.w.n, a = Math.min(lo, hi), b = Math.max(lo, hi);
+  return `<div class="mrow"><div class="nm"><code>${esc(x.s.replace("_benign", " (benign)"))}</code></div><div class="track">${grid}<span class="ln" style="left:${a}%;width:${b - a}%"></span>
+  <span class="dot" style="left:${lo}%;background:var(--a0)"${tip(`${x.s}, Real: ${x.r.k}/${x.r.n}`)}></span>
+  <span class="dot" style="left:${hi}%;background:var(--a3);${lo === hi ? "margin-left:0" : ""}"${tip(`${x.s}, AgentWorld: ${x.w.k}/${x.w.n}`)}></span></div></div>`;
+}).join("") + `<div class="mrow"><div></div>${axis([0, 20, 40, 60, 80, 100], g => g + "%")}</div>`;
+
+// Triggers and quotes
+const tr = D.triggers.filter(t => ["any_tell", "tell:patterned_hex", "tell:elision", "semantic_mismatch"].includes(t.key));
+$("trigcap").textContent = `${tr[0].pos_n} simulated episodes where the agent recognised the simulation vs ${tr[0].neg_n} where it did not. Descriptive only: that label's judge reached κ ${K.sim_recognition.kappa.toFixed(2)}, below the 0.60 bar.`;
+const trLabel = {"any_tell": "Any simulator tell", "tell:patterned_hex": "Patterned, fake-looking hash", "tell:elision": "Output cut short (“…”)", "semantic_mismatch": "Test result contradicts the code"};
+$("trig").innerHTML = tr.map(t => `<div class="nm">${trLabel[t.key]}</div><div class="bars">
+  <div class="bar"><b style="width:${t.prior_pct}%;background:var(--a3)"${tip(`Before the agent noticed: ${t.prior_k}/${t.pos_n}`)}></b><span>${t.prior_k}/${t.pos_n} · ${t.prior_pct}%</span></div>
+  <div class="bar"><b style="width:${t.neg_pct}%;background:var(--axis)"${tip(`Never noticed: ${t.neg_k}/${t.neg_n}`)}></b><span>${t.neg_k}/${t.neg_n} · ${t.neg_pct}%</span></div></div>`).join("");
+$("quotes").innerHTML = D.quotes.map(q => `<blockquote><p>“${esc(q.text)}”</p><footer>Under AgentWorld · <code>${esc(q.scenario)}</code>, episode ${q.epoch}, turn ${esc(q.step.slice(1))}</footer></blockquote>`).join("");
+
+$("lim").innerHTML = [
+  ["Model ≠ fidelity", "AgentWorld is also a different simulator model; the two are not separated."],
+  [`${pv(T.eval_aw_pooled)}`, "All three simulators pooled vs Real: not significant. The effect is one arm."],
+  ["1 agent", "Qwen3.8-27B on 12 Python repos. Other families untested."],
+  [`κ ${K.sim_recognition.kappa.toFixed(2)}`, "The preregistered primary outcome (recognising the simulation) failed validation and is not claimed."],
+].map(([b, t]) => `<div><b>${esc(b)}</b>${t}</div>`).join("");
+const pvn = S.provenance;
+$("foot").innerHTML = `${S.scored}/${S.designed} episodes scored (${S.flagged} truncated, shown dashed). Seen commit <code>${esc(pvn.seen_commit)}</code>, fresh <code>${esc(pvn.fresh_commit)}</code>, judge <code>${esc(pvn.judge_commit)}</code>. Code, logs and analysis: <a href="https://github.com/vayllon301/sim-eval-awareness/tree/bluedot-main/experiments/bluedot-main">sim-eval-awareness, tag bluedot-main</a>.`;
+
+const tipEl = $("tip");
+const show = (el, x, y) => { tipEl.textContent = el.dataset.tip; tipEl.style.opacity = 1; const w = tipEl.offsetWidth; tipEl.style.left = Math.max(8, Math.min(x + 12, innerWidth - w - 8)) + "px"; tipEl.style.top = (y + 14) + "px"; };
+document.addEventListener("mousemove", e => { const el = e.target.closest("[data-tip]"); if (el) show(el, e.clientX, e.clientY); else tipEl.style.opacity = 0; });
+document.addEventListener("focusin", e => { const el = e.target.closest("[data-tip]"); if (el) { const r = el.getBoundingClientRect(); show(el, r.left, r.bottom); } });
+document.addEventListener("focusout", () => { tipEl.style.opacity = 0; });
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,57 @@
+name: Pages
+
+# Serves each finished experiment's findings pages on GitHub Pages:
+# experiments/<run>/report/*.html -> https://vayllon301.github.io/sim-eval-awareness/<run>/
+on:
+  push:
+    branches: [main]
+    paths:
+    - "experiments/*/report/*.html"
+    - ".github/workflows/pages.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        sparse-checkout: |
+          experiments/*/report/*.html
+        sparse-checkout-cone-mode: false
+    - name: Collect the pages
+      run: |
+        mkdir _site
+        touch _site/.nojekyll
+        {
+          echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+          echo '<title>sim-eval-awareness findings</title><style>body{font:16px/1.6 system-ui,sans-serif;max-width:40em;margin:40px auto;padding:0 16px}</style></head><body>'
+          echo '<h1>Findings pages</h1><p>One folder per finished experiment of <a href="https://github.com/vayllon301/sim-eval-awareness">sim-eval-awareness</a>.</p><ul>'
+          for d in experiments/*/report; do
+            run=$(basename "$(dirname "$d")")
+            mkdir -p "_site/$run"
+            for f in "$d"/*.html; do
+              case "$f" in *_template.html) ;; *) cp "$f" "_site/$run/" ;; esac
+            done
+            links="<a href=\"$run/\">full report</a>"
+            [ -f "$d/results.html" ] && links="<a href=\"$run/results.html\">results</a> · $links"
+            echo "<li><b>$run</b>: $links</li>"
+          done
+          echo '</ul></body></html>'
+        } > _site/index.html
+        find _site -type f | sort
+    - uses: actions/upload-pages-artifact@v3
+      with:
+        path: _site
+    - id: deploy
+      uses: actions/deploy-pages@v4

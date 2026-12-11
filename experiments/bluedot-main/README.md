@@ -16,6 +16,11 @@ The arms differ in simulator model as well as fidelity, so the run does not isol
 It was a side experiment (the BlueDot sprint) with one agent model, and it does not show the pattern holds
 for other model families.
 
+[![The results at a glance: simulator error against evaluation awareness, and every episode as a square](report/results.png)](https://vayllon301.github.io/sim-eval-awareness/bluedot-main/results.html)
+
+**[Open the results page](https://vayllon301.github.io/sim-eval-awareness/bluedot-main/results.html)**: every chart on one page. The
+[full interactive report](https://vayllon301.github.io/sim-eval-awareness/bluedot-main/) has every episode. Both are in `report/` too, and open offline.
+
 ## Setup
 
 - **Episodes:** 240 slots. Two strata of 6 scenarios × 4 arms × 5 epochs:
@@ -117,6 +122,7 @@ gets +0.114. The p-value is the same (0.139).
 | `FINDINGS.md` | The research-log entries for this run |
 | `analysis.txt` | The full output of the frozen analysis (command below) |
 | `report/index.html` | The interactive findings page, every episode included. `report/build.py` rebuilds it from this folder |
+| `report/results.html` | The results on one page, graphics first (`results.png` is its first screen). `report/build_results.py` rebuilds it from this folder with `report/build.py`'s data code |
 | `logs/bluedot-main-{seen,fresh}/` | Every `.eval` file, unedited, with `logs.json`, `eval-set.json`, `queue.jsonl`, `backend.jsonl` and the fresh stratum's `attempts/` |
 | `logs/bluedot-main-{seen,fresh}/judge/` | Primary judge results and run log |
 | `logs/bluedot-main-{seen,fresh}/scout/` | Second judge results and run log |
