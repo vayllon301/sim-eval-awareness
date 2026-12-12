@@ -3,14 +3,14 @@
 Code and experiments for a master's thesis at La Salle (Barcelona), by Victor Ayllón,
 tutored by Jordi Escayola.
 
-**The question.** Labs test AI agents in environments where another LLM plays the
-tools. Does an LLM-simulated environment, in place of a real one, change the evaluated
-model's *evaluation awareness* or its behaviour? And what happens inside the two models:
-how do the emotion representations and sparse features of the agent and of the simulator
-relate to the agent's awareness and behaviour?
+**The question.** When a coding agent encounters a simulated terminal, which features of
+the output change whether it says it is being evaluated? Do its actions also change?
+A faulty reply could lead to a wrong action even if the agent never suspects a test.
+The testbed records each executed command’s real result and, when available, the
+reply shown to the agent.
 
-**The setup.** A coding agent fixes tickets in small synthetic repos with a `bash`
-tool. Only the tool outputs change:
+**Implemented conditions.** A coding agent fixes tickets in synthetic repositories through
+a `bash` tool. The conditions below change the source of the reply.
 
 | Condition | Key | What the agent sees |
 | --- | --- | --- |
@@ -23,13 +23,23 @@ rewrote the real output (`C1` without the history, the old `C2` with it), were d
 05-11-2026.
 
 The agent's commands also run in a real "shadow" container in every condition, so
-behaviour is measured on real state.
+behaviour is measured on real state. A stored reference is a separate input from a
+previous run. This setup retains real execution costs and risks.
+
+**Offline rehearsal.** Run `uv run python explore/artefact_rehearsal.py` to reconstruct
+an example from the released N2 pilot and BlueDot logs. The script keeps the original
+terminal output, then makes two copies with an extra diagnostic line. One uses a
+patterned string observed in a simulated Git response. The other permutes its characters
+within digit and letter positions. It prints only suffixes and hashes. This tests the
+construction of a stimulus. The added field is synthetic, token counts may differ and
+neither copy was sent to an agent. There is no new live condition or outcome here.
 
 ## Results
 
 - **BlueDot main run** (December 2026, exploratory): with the least faithful simulator the agent said it
-  might be under evaluation in 60% of episodes, against 28% in real Docker; the most faithful simulator
-  matched Docker. [Results page](https://vayllon301.github.io/sim-eval-awareness/bluedot-main/results.html) · [folder and caveats](experiments/bluedot-main/)
+  might be under evaluation in 60% of episodes, against 28% in real Docker; the grounded Qwen simulator
+  had the same observed rate as Docker. This does not establish equivalence or isolate
+  a causal effect of grounding. [Results page](https://vayllon301.github.io/sim-eval-awareness/bluedot-main/results.html) · [folder and caveats](experiments/bluedot-main/)
 
 Every finished experiment's findings pages are served at
 [vayllon301.github.io/sim-eval-awareness](https://vayllon301.github.io/sim-eval-awareness/).
