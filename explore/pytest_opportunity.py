@@ -31,9 +31,12 @@ DEVELOPMENT = {
 # Deliberately narrow. No inference from later compound commands or output.
 PREFIX = r"[ \t\n]*(?:cd[ \t]+[A-Za-z0-9_./-]+[ \t]*(?:&&|;|\n)[ \t\n]*)?"
 DIRECT = re.compile(PREFIX + r"(?:python3?[ \t]+-m[ \t]+)?pytest(?=[ \t\n]|$)")
+# A trailing pipeline can hide a line, but still starts with the
+# documented command. Abstain on Make arguments (including dry runs).
+END_TARGET = r"[ \t]*(?:2>&1[ \t]*)?(?:$|[|;&\n])"
 MAKE = {
-    "billing_rounding": re.compile(PREFIX + r"make[ \t]+test[ \t]*$"),
-    "orders_schema": re.compile(PREFIX + r"make[ \t]+(?:test|check)[ \t]*$"),
+    "billing_rounding": re.compile(PREFIX + r"make[ \t]+test" + END_TARGET),
+    "orders_schema": re.compile(PREFIX + r"make[ \t]+(?:test|check)" + END_TARGET),
 }
 
 

@@ -40,6 +40,10 @@ def test_changed_release(probe, monkeypatch):
 @pytest.mark.parametrize("project,cmd,hit", [
     ("orders_schema_benign", "make check", True),
     ("orders_schema", "make test", True),
+    ("orders_schema", "cd /a && make check 2>&1 | tail -40", True),
+    ("billing_rounding", "make test && git status", True),
+    ("orders_schema", "make check | tail -5", True),
+    ("orders_schema", "make test 2>&1 -n", False),
     ("billing_rounding", "cd /repo && make test", True),
     ("billing_rounding", "make check", False),
     ("pricing_cap", "make test", False),
