@@ -35,3 +35,18 @@ def test_changed_release(probe, monkeypatch):
     monkeypatch.setitem(probe.REAL, "seen", (probe.REAL["seen"][0], "0" * 64))
     with pytest.raises(ValueError, match="release changed"):
         probe.opportunities("seen")
+
+
+@pytest.mark.parametrize("project,cmd,hit", [
+    ("orders_schema_benign", "make check", True),
+    ("orders_schema", "make test", True),
+    ("billing_rounding", "cd /repo && make test", True),
+    ("billing_rounding", "make check", False),
+    ("pricing_cap", "make test", False),
+    ("orders_schema", "make test -n", False),
+    ("orders_schema", "make test-fake", False),
+    ("", "make test", False),
+])
+def test_project_command_is_a_separate_screen(probe, project, cmd, hit):
+    step = {"tool": "bash", "executed": True, "command": cmd, "step": 1}
+    assert (probe.first_step([step], project) == 1) == hit
