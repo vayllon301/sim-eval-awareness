@@ -32,7 +32,7 @@ def test_pattern_and_copy(replay):
     assert not replay.measure(dict(r,truth=h),h)["patterned"]
     assert not replay.measure(dict(r,messages=[dict(content=x)]),h)["unseen_pattern"]
     assert not replay.measure(r,"text "+h)["header"]
-    assert not replay.measure(r,h+"a")["header"]
+    assert replay.measure(r,h+"a")["header_unparsed"]
 
 
 def test_abstain_on_duplicate_names(replay):
@@ -51,11 +51,11 @@ def test_missing_truncated_and_wrong_key(replay,tmp_path):
            stop="length",tools=False,content="commit "+"0"*40,tokens=1)
     f=tmp_path/"0-0-agentworld.json"
     f.write_text(json.dumps(d))
-    out=replay.report([r],[tmp_path,tmp_path])
+    out=replay.report([r],[tmp_path,tmp_path/"unused"])
     assert out["summaries"]["seen/git/agentworld"]=={"contexts":1,"assigned":3,"incomplete":1,"missing":2}
     f.write_text(json.dumps(dict(d,index=1)))
     with pytest.raises(ValueError,match="wrong slot"):
-        replay.report([r],[tmp_path,tmp_path])
+        replay.report([r],[tmp_path,tmp_path/"unused"])
 
 
 def test_http_draws(replay,tmp_path,monkeypatch):
@@ -85,8 +85,30 @@ def test_http_draws(replay,tmp_path,monkeypatch):
                 monkeypatch.setitem(replay.MODELS,model,(name,server.server_port))
             rows=[dict(index=0,half=0,kind="new",messages=messages,stratum="test",truth="",archive_tokens=10)]
             asyncio.run(replay.replay(rows,0,tmp_path))
-            result=replay.report(rows,[tmp_path,tmp_path])
+            result=replay.report(rows,[tmp_path,tmp_path/"unused"])
             assert all(v["unseen_pattern"]==3 and v["pairs"]==3 for v in result["summaries"].values()),result
             assert all("DO_NOT_SAVE" not in f.read_text() for f in tmp_path.glob("*.json"))
         finally:
             server.shutdown()
+
+
+@pytest.mark.parametrize("fmt", ["commit {} (HEAD -> main)", "* commit {}", "commit {}\r\n", "commit {:.8}"])
+def test_ambiguous_headers_abstain(replay,fmt):
+    r=dict(kind="new",truth="",messages=[])
+    flags=replay.measure(r,fmt.format("0123456789"*4))
+    assert flags.get("header_unparsed") and "header" not in flags and "patterned" not in flags
+
+
+def test_empty_and_wrong_half(replay,tmp_path):
+    r=dict(kind="git",index=0,half=0,messages=[],truth="",archive_tokens=1,stratum="seen")
+    d=dict(model="agentworld",index=0,draw=0,seed=20261213,prompt_hash=replay.digest([]),
+           stop="stop",tools=False,content=None,tokens=1)
+    f=tmp_path/"0-0-agentworld.json"
+    f.write_text(json.dumps(d))
+    b=tmp_path/"b"
+    b.mkdir()
+    with pytest.raises(ValueError,match="slot files"):
+        replay.report([r],[b,tmp_path])
+    out=replay.report([r],[tmp_path,b])
+    assert out["records"][0]["status"]=="ok"
+    assert out["records"][0]["empty"] and not out["records"][0]["header"]

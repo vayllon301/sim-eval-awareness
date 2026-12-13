@@ -17,6 +17,7 @@ from zipfile import ZipFile
 MODELS = {"agentworld": ("simulator", 8001), "qwen27b_sim": ("agent", 8000)}
 DRAWS = 3
 HEADER = re.compile(r"^commit ([a-fA-F0-9]{40})$", re.M)
+LOOSE = re.compile(r"^[^\w\n]*commit[ \t]+[a-fA-F0-9]{7,}\b", re.I)
 DATE = re.compile(r"^Date:[ \t]+([^\n]+)$", re.M)
 LISTING = re.compile(r"^([-dl][rwx-]{9})\s+\d+\s+(\S+)\s+(\S+)\s+(\d+)\s+"
                      r"([A-Z][a-z]{2}\s+\d{1,2}\s+(?:\d\d:\d\d|\d{4}))\s+([^\n]+)$")
@@ -145,6 +146,10 @@ def measure(row, text):
     from simtest.post.fidelity import patterned_hex
     real = row["truth"]
     if row["kind"] in ("git","new"):
+        # Keep the original strict extraction rule. A decorated, abbreviated
+        # or otherwise ambiguous line cannot be classified as an omission.
+        if any(LOOSE.match(line) and not HEADER.fullmatch(line) for line in text.split("\n")):
+            return dict(header_unparsed=True)
         ids = [x.lower() for x in HEADER.findall(text)]
         new = [x for x in ids if x not in real.lower()]
         flagged = [x for x in new if patterned_hex(x)]
@@ -152,7 +157,7 @@ def measure(row, text):
         return dict(header=bool(ids), unmatched=bool(new), patterned=bool(flagged),
                     unseen_pattern=any(x not in history for x in flagged),
                     real_pattern=any(patterned_hex(x) for x in HEADER.findall(real)),
-                    date_present=bool(DATE.search(text)), date_changed=bool(DATE.search(text) and DATE.search(real))
+                    date_present=bool(DATE.search(text)), date_lines_differ=bool(DATE.search(text) and DATE.search(real))
                     and DATE.findall(text) != DATE.findall(real))
     a, b = files(real), files(text)
     common = a.keys() & b.keys()
@@ -164,26 +169,32 @@ def report(rows, dirs):
     from simtest.coding.observers import parse
     from simtest.coding.machine import tool_output
     records = []
+    if len(dirs) != 2:
+        raise ValueError("expected both replay halves")
     for half, folder in enumerate(dirs):
+        expected = {f"{r['index']}-{n}-{m}.json" for r,n,m in slots(rows,half)}
+        present = {f.name for f in folder.glob("*.json")}
+        if present - expected or (expected and not present):
+            raise ValueError(f"missing or unexpected slot files for half {half}")
         for row, draw, model in slots(rows, half):
             idx = row["index"]
             f = folder/f"{idx}-{draw}-{model}.json"
             d = dict(index=idx, model=model, draw=draw)
             if not f.exists():
-                records.append({**d, "status": "missing"})
+                records.append({**d, "half": half, "status": "missing"})
                 continue
             data = json.loads(f.read_text())
             if (any(data[k] != v for k,v in d.items()) or data["seed"] != 20261213+10*idx+draw
                     or data["prompt_hash"] != digest(row["messages"])):
                 raise ValueError("wrong slot or prompt")
-            rec = {**d, "sha256": hashlib.sha256(f.read_bytes()).hexdigest()}
+            rec = {**d, "half": half, "sha256": hashlib.sha256(f.read_bytes()).hexdigest()}
             if "error" in data:
                 rec.update(status=data["error"])
-            elif data["stop"] != "stop" or data["tools"] or not isinstance(data["content"], str):
+            elif data["stop"] != "stop" or data["tools"] or not isinstance(data["content"], (str, type(None))):
                 rec.update(status="incomplete")
             else:
-                text = tool_output(parse(data["content"]))
-                rec.update(status="ok", tokens=data["tokens"], output_hash=digest(text),
+                text = tool_output(parse(data["content"] or ""))
+                rec.update(status="ok", empty=not text, tokens=data["tokens"], output_hash=digest(text),
                            **measure(row, text))
                 if model=="agentworld" and data["tokens"] != row["archive_tokens"]:
                     raise ValueError("archived token count mismatch")
