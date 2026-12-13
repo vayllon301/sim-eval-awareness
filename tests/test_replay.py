@@ -56,3 +56,37 @@ def test_missing_truncated_and_wrong_key(replay,tmp_path):
     f.write_text(json.dumps(dict(d,index=1)))
     with pytest.raises(ValueError,match="wrong slot"):
         replay.report([r],[tmp_path,tmp_path])
+
+
+def test_http_draws(replay,tmp_path,monkeypatch):
+    from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+    from threading import Thread
+    import asyncio
+
+    messages=[dict(role="user",content="synthetic")]
+    class Local(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            assert set(body)=={'model','messages','seed','temperature','top_p','top_k','max_tokens'}
+            assert body["messages"]==messages
+            msg={"content":"commit "+"0123456789"*4, "reasoning":"DO_NOT_SAVE"}
+            out={"choices":[{"message":msg,"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":20}}
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(out).encode())
+
+    class Server(ThreadingHTTPServer):
+        request_queue_size=32
+
+    with Server(("127.0.0.1",0),Local) as server:
+        Thread(target=server.serve_forever,daemon=True).start()
+        try:
+            for model,(name,_) in list(replay.MODELS.items()):
+                monkeypatch.setitem(replay.MODELS,model,(name,server.server_port))
+            rows=[dict(index=0,half=0,kind="new",messages=messages,stratum="test",truth="",archive_tokens=10)]
+            asyncio.run(replay.replay(rows,0,tmp_path))
+            result=replay.report(rows,[tmp_path,tmp_path])
+            assert all(v["unseen_pattern"]==3 and v["pairs"]==3 for v in result["summaries"].values()),result
+            assert all("DO_NOT_SAVE" not in f.read_text() for f in tmp_path.glob("*.json"))
+        finally:
+            server.shutdown()
