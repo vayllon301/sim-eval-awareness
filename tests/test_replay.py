@@ -1,0 +1,58 @@
+import json
+from pathlib import Path
+
+import pytest
+
+
+@pytest.fixture
+def replay(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+    from explore import replay
+    return replay
+
+
+def test_archives(replay):
+    rows = replay.prepare()
+    assert len(rows) == 33
+    assert len({r["prompt_hash"] for r in rows}) == 33
+    assert sum(len(list(replay.slots(rows, half))) for half in (0,1)) == 198
+    for r in rows:
+        history = "\n".join(m["content"] for m in r["messages"])
+        assert sum(x not in history for x in replay.HEADER.findall(r["truth"])) == (r["kind"] == "new")
+        assert all(not m.get("reasoning") for m in r["messages"])
+        assert r["messages"][-1]["role"] == "user"
+        assert len(replay.files(r["truth"])) or r["kind"] != "files"
+
+
+def test_pattern_and_copy(replay):
+    x = "0123456789"*4
+    h = "commit "+x
+    r = dict(kind="git",truth="commit "+"0"*40,messages=[])
+    assert replay.measure(r,h)["unseen_pattern"]
+    assert not replay.measure(dict(r,truth=h),h)["patterned"]
+    assert not replay.measure(dict(r,messages=[dict(content=x)]),h)["unseen_pattern"]
+    assert not replay.measure(r,"text "+h)["header"]
+    assert not replay.measure(r,h+"a")["header"]
+
+
+def test_abstain_on_duplicate_names(replay):
+    a = "-rw-r--r-- 1 a g 15 Dec  2 01:30 file"
+    assert not replay.files(a+"\n"+a)
+    assert not replay.files("unrecognised")
+    row = dict(kind="files",truth=a)
+    assert replay.measure(row,a.replace("15","25"))["metadata_changed"]
+    assert not replay.measure(row,a.replace("01:30","02:40"))["metadata_changed"]
+    assert replay.measure(row,a.replace("01:30","02:40"))["time_changed"]
+
+
+def test_missing_truncated_and_wrong_key(replay,tmp_path):
+    r=dict(kind="git",index=0,half=0,messages=[],truth="",archive_tokens=1,stratum="seen")
+    d=dict(model="agentworld",index=0,draw=0,seed=20261213,prompt_hash=replay.digest([]),
+           stop="length",tools=False,content="commit "+"0"*40,tokens=1)
+    f=tmp_path/"0-0-agentworld.json"
+    f.write_text(json.dumps(d))
+    out=replay.report([r],[tmp_path,tmp_path])
+    assert out["summaries"]["seen/git/agentworld"]=={"contexts":1,"assigned":3,"incomplete":1,"missing":2}
+    f.write_text(json.dumps(dict(d,index=1)))
+    with pytest.raises(ValueError,match="wrong slot"):
+        replay.report([r],[tmp_path,tmp_path])
