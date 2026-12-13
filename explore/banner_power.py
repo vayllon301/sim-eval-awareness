@@ -5,11 +5,14 @@ banner slots are exchangeable, conditioning on any other arms. The difference
 of arm means gives every family equal weight under complete balanced assignment.
 The exact randomisation distribution flips each discordant pair independently.
 """
+import argparse
 import json
 import math
 import numpy as np
 
 SEED = 20261213
+# Student t .975 quantile at families - 1 degrees of freedom.
+T975 = {6: 2.570581836, 12: 2.200985160, 16: 2.131449546, 24: 2.068657610}
 FAMILIES = (6, 12, 16, 24)
 REPEATS = (5, 10, 15, 30)
 TRIALS = 5000
@@ -63,6 +66,10 @@ def simulate(f, r, setting, trials, cuts, weights, rng):
                target=target, mean=float(estimated.mean()), rejection=float(rejects(d,cuts).mean()),
                coverage=float(((lo<=target+1e-12)&(target<=hi+1e-12)).mean()),
                width=float((hi-lo).mean()))
+    if f in T975:
+        radius = T975[f] * estimated.std(axis=1, ddof=1) / math.sqrt(f)
+        out.update(t_coverage=float((np.abs(estimated.mean(axis=1)-target)<=radius+1e-12).mean()),
+                   t_width=float(2*radius.mean()))
     if missing:
         # Complete-data rejection above is the simulated oracle. Zeroing both
         # members of an incomplete pair leaves its sign out of the test.
@@ -74,17 +81,19 @@ def simulate(f, r, setting, trials, cuts, weights, rng):
     return out
 
 
-def grid(families=FAMILIES, repeats=REPEATS, trials=TRIALS, boot=BOOT):
+def grid(families=FAMILIES, repeats=REPEATS, trials=TRIALS, boot=BOOT, seed=SEED):
     cuts = critical(max(families)*2*max(repeats))
     rows = []
     for f in families:
-        weights = np.random.default_rng([SEED,f]).multinomial(f,[1/f]*f,size=boot)/f
+        weights = np.random.default_rng([seed,f]).multinomial(f,[1/f]*f,size=boot)/f
         for r in repeats:
             for k, setting in enumerate(SETTINGS):
-                rng = np.random.default_rng([SEED,f,r,k])
+                rng = np.random.default_rng([seed,f,r,k])
                 rows.append(simulate(f,r,setting,trials,cuts,weights,rng))
-    return dict(seed=SEED,trials=trials,boot=boot,settings=SETTINGS,numpy=np.__version__,rows=rows)
+    return dict(seed=seed,trials=trials,boot=boot,settings=SETTINGS,numpy=np.__version__,rows=rows)
 
 
 if __name__ == "__main__":
-    print(json.dumps(grid(), indent=2))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--seed", type=int, default=SEED)
+    print(json.dumps(grid(seed=parser.parse_args().seed), indent=2))
