@@ -52,7 +52,10 @@ def test_seeded_server_and_report(probe,tmp_path,monkeypatch):
             self.send_response(200)
             self.end_headers()
             self.wfile.write(json.dumps(out).encode())
-    with ThreadingHTTPServer(("127.0.0.1",0),Handler) as server:
+    class Server(ThreadingHTTPServer):
+        request_queue_size = 32
+
+    with Server(("127.0.0.1",0),Handler) as server:
         Thread(target=server.serve_forever,daemon=True).start()
         try:
             for model,(name,_) in list(probe.replay.MODELS.items()):
@@ -82,3 +85,32 @@ def test_seeded_server_and_report(probe,tmp_path,monkeypatch):
     (tmp_path/'extra.json').write_text('{}')
     with pytest.raises(ValueError,match="unknown"):
         probe.report(rows,tmp_path)
+
+
+def test_reject_absent_or_empty_directory(probe,tmp_path):
+    for folder in (tmp_path/"absent",tmp_path):
+        with pytest.raises(ValueError,match="no slot files"):
+            probe.report(example(probe),folder)
+
+
+@pytest.mark.parametrize("present", [True,False])
+def test_split_reference_and_retain_partial_slot(probe,tmp_path,present):
+    rows=[dict(r,ref_has_target=present) for r in example(probe)]
+    f=tmp_path/"3-0-agentworld.json"
+    f.write_bytes(b'{"index":3')
+    report=probe.report(rows,tmp_path)
+    key='agentworld/seen/reference/'+('answer' if present else 'no_answer')
+    assert report['counts'][key]['assigned']==2
+    assert report['counts'][key]['missing']==report['counts'][key]['error']==1
+    assert report['pairs'][key]['unresolved']==2
+    broken,=[r for r in report['records'] if r['outcome']=='error']
+    assert broken["error"]=="invalid_json" and len(broken["sha256"])==64
+
+
+def test_reference_denominator(probe,tmp_path):
+    (tmp_path/"1-0-agentworld.json").write_text(json.dumps(dict(
+        index=1, draw=0, model="agentworld", seed=probe.SEED, start_s=0, end_s=1, error="HTTPError",
+        prompt_hash=probe.replay.digest(example(probe)[1]['messages']))))
+    counts=probe.report(example(probe),tmp_path)["counts"]
+    assert 'agentworld/seen/reference' not in counts
+    assert counts['agentworld/seen/reference/no_answer']['assigned']==2

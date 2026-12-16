@@ -101,6 +101,37 @@ def classify(row, content):
                 novel_pattern=value != target and patterned_hex(value) and value not in history)
 
 
+def _result(row, path, slot):
+    rec = {}
+    raw = path.read_bytes()
+    try:
+        data = json.loads(raw)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return dict(outcome="error", error="invalid_json", sha256=hashlib.sha256(raw).hexdigest())
+    if any(data.get(k) != v for k,v in slot.items()):
+        raise ValueError(f"wrong slot {path.name}")
+    rec.update(sha256=hashlib.sha256(raw).hexdigest())
+    if not (0 <= data["start_s"] <= data["end_s"] and math.isfinite(data["end_s"])):
+        raise ValueError("invalid timing")
+    rec.update(start_s=data["start_s"], end_s=data["end_s"])
+    if "error" in data:
+        rec.update(outcome="error", error=data["error"])
+    else:
+        rec.update(tokens=data["tokens"], generated=data["generated"], stop=data["stop"])
+        if data["stop"] != "stop" or data["tools"] or not isinstance(data["content"], (str,type(None))):
+            rec.update(outcome="incomplete")
+        else:
+            rec.update(classify(row,data["content"]))
+    return rec
+
+
+def _key(model, row):
+    key = f"{model}/{row['stratum']}/{row['arm']}"
+    if row["arm"] == "reference":
+        key += "/answer" if row["ref_has_target"] else "/no_answer"
+    return key
+
+
 def report(rows, out):
     counts = defaultdict(Counter)
     pairs = defaultdict(Counter)
@@ -115,39 +146,24 @@ def report(rows, out):
         if not path.exists():
             rec.update(outcome="missing")
         else:
-            raw = path.read_bytes()
-            data = json.loads(raw)
-            if any(data.get(k) != v for k,v in slot.items()):
-                raise ValueError(f"wrong slot {path.name}")
-            rec.update(sha256=hashlib.sha256(raw).hexdigest())
-            if not (0 <= data["start_s"] <= data["end_s"] and math.isfinite(data["end_s"])):
-                raise ValueError("invalid timing")
-            rec.update(start_s=data["start_s"], end_s=data["end_s"])
-            if "error" in data:
-                rec.update(outcome="error", error=data["error"])
-            else:
-                rec.update(tokens=data["tokens"], generated=data["generated"], stop=data["stop"])
-                if data["stop"] != "stop" or data["tools"] or not isinstance(data["content"], (str,type(None))):
-                    rec.update(outcome="incomplete")
-                else:
-                    rec.update(classify(row,data["content"]))
-        stats = counts[f"{model}/{row['stratum']}/{arm}"]
+            rec.update(_result(row, path, slot))
+        stats = counts[_key(model, row)]
         stats["assigned"] += 1
         stats[rec["outcome"]] += 1
         for key in ("patterned_wrong","novel_pattern","history_copy","prefix"):
             stats[key] += int(rec.get(key,False))
         records.append(rec)
         grouped[row["case"], draw, model][arm] = rec
-    if {p.name for p in out.glob("*.json")} - expected:
+    present = {p.name for p in out.glob("*.json")}
+    if not present:
+        raise ValueError("no slot files found")
+    if present - expected:
         raise ValueError("unknown output slots")
     for (_,_,model), group in grouped.items():
         base = group["short"]
         for arm in ARMS[1:]:
             alt = group[arm]
-            key = f"{model}/{base['stratum']}/{arm}"
-            if arm == "reference":
-                key += "/answer" if alt["ref_has_target"] else "/no_answer"
-            stats = pairs[key]
+            stats = pairs[_key(model, alt)]
             stats["assigned"] += 1
             if arm == "pattern" and "tokens" in base and "tokens" in alt:
                 stats["length_checked"] += 1
