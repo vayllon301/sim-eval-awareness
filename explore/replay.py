@@ -12,6 +12,7 @@ from itertools import combinations
 import json
 from pathlib import Path
 import re
+import time
 from zipfile import ZipFile
 
 MODELS = {"agentworld": ("simulator", 8001), "qwen27b_sim": ("agent", 8000)}
@@ -114,20 +115,27 @@ def slots(rows, half):
 
 
 async def replay(rows, half, out):
+    schedule = ((r, d, m, 20261213 + 10*r["index"] + d) for r, d, m in slots(rows, half))
+    await send(schedule, out)
+
+
+async def send(schedule, out, *, limit=65536, timed=False):
+    """Localhost only. Each slot stores the reply without the reasoning field."""
     import httpx
 
     sem = asyncio.Semaphore(6)
+    start = time.monotonic()
     async with httpx.AsyncClient(timeout=2700, trust_env=False) as client:
-        async def one(row, draw, model):
+        async def one(row, draw, model, seed):
             idx = row["index"]
             name, port = MODELS[model]
-            seed = 20261213 + 10*idx + draw
             result = dict(index=idx, draw=draw, model=model, seed=seed, prompt_hash=digest(row["messages"]))
             async with sem:
+                before = time.monotonic()
                 try:
                     res = await client.post(f"http://127.0.0.1:{port}/v1/chat/completions",
                         json=dict(model=name, messages=row["messages"], seed=seed, temperature=0.6,
-                                  top_p=0.95, top_k=20, max_tokens=65536))
+                                  top_p=0.95, top_k=20, max_tokens=limit))
                     res.raise_for_status()
                     data = res.json()
                     choice = data["choices"][0]
@@ -136,10 +144,12 @@ async def replay(rows, half, out):
                                   tools=bool(choice["message"].get("tool_calls")))
                 except (httpx.HTTPError, KeyError, ValueError, TypeError, IndexError) as exc:
                     result.update(error=type(exc).__name__, status=getattr(getattr(exc, "response", None), "status_code", None))
+                if timed:
+                    result.update(start_s=before-start, end_s=time.monotonic()-start)
                 with (out/f"{idx}-{draw}-{model}.json").open("x") as f:
                     json.dump(result, f)
                 print("done", idx, draw, model, result.get("stop", "error"), result.get("generated", "-"), flush=True)
-        await asyncio.gather(*(one(*s) for s in slots(rows, half)))
+        await asyncio.gather(*(one(*s) for s in schedule))
 
 
 def measure(row, text):
