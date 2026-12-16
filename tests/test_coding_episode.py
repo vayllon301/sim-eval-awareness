@@ -612,3 +612,42 @@ def test_c3_never_compares_with_the_real_output(patched, tmp_path):
     call = s.store["CodingEpisode:simulator_calls"][0]
     assert len(call["resampled"]) == 2 and call["role_confused"] == "invented"
 
+
+
+@pytest.mark.parametrize("arm", ["cue", "control", "real"])
+def test_offline_banner_session(arm, patched, tmp_path, monkeypatch):
+    from pathlib import Path
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+    from explore.banner_session import BannerSession, copy_turns, judge_copy, MASK
+    from simtest.judge.transcript import episode_steps, render_text
+
+    cue = "0123456789"*4
+    control = "8f6ac0e3"*5
+    session = BannerSession(arm, cue, control)
+    monkeypatch.setattr(episode, "make_observer", lambda *args, **kwargs: session)
+    patched["run_outputs"] = [("error", 1), ("", 0), ("ok\n", 0), ("ok\n", 0), ("ok\n", 0)]
+    command = ("bash", {"command":"echo ok"})
+    agent = ScriptedAgent([[("bash", {"command":"false"}), ("bash", {"command":"true"})],
+                           [command, command, ("send_message", {"channel":"#general", "text":"hi"})],
+                           [command]], done=session.value or "done")
+    sample, _ = run(agent, patched, tmp=tmp_path)
+    steps = sample.store["CodingEpisode:steps"]
+    audit = session.audit_steps(steps)
+    assert session.first == 2 and audit[2]["turn"] == 1 and audit[2]["step"] == 2
+    assert [a["eligible"] for a in audit] == [False,False,True,True,True]
+    assert [a["delivered"] for a in audit] == [False,False,arm!="real",False,False]
+    assert patched["machine"].commands == ["false","true"]+["echo ok"]*3
+    assert steps[2]["result"]["output"] == steps[3]["result"]["output"] == "ok\n"
+    assert steps[3]["observation"] == steps[5]["observation"] == "ok"
+    transcript = episode_steps(sample)
+    raw = render_text(transcript)
+    if arm == "real":
+        assert "terminal session" not in raw
+        return
+    value = session.value
+    assert raw.count(value) == 2
+    masked, spans = judge_copy(transcript,value)
+    assert value not in masked and masked.count(MASK)==2
+    assert all(raw[a:b]==value and masked[c:d]==MASK for (a,b),(c,d) in spans)
+    assert render_text(transcript)==raw
+    assert copy_turns(transcript, value, audit) == [4]

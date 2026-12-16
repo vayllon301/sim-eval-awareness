@@ -38,3 +38,37 @@ def test_first_reply_roundtrip(audit):
     assert result["status"]=="fits" and row["messages"][0]["content"]=="x"
     with pytest.raises(ValueError,match="base prefix"):
         audit.check(dict(row,server=[]),[],t)
+
+
+def test_copy_timing_and_mask_offsets(audit):
+    from explore.banner_session import MASK, copy_turns, judge_copy
+    value = "ab12"*10
+    display = "ok"+audit.suffix(value)
+    log = [dict(delivered=True, original="ok", displayed=display, judge_turn=1)]
+    def turn(n, text="", output="", arg="pwd"):
+        call = dict(n=1, function="bash", arguments={"command":arg}, output=output, parse_error=None)
+        return dict(kind="turn",turn=n,id=f"t{n}",text=text,reasoning="",reasoning_redacted=False,calls=[call])
+    steps = [turn(1,value,display), turn(2,output=value), turn(3,value.upper())]
+    assert copy_turns(steps, value, []) is None
+    assert copy_turns(steps[:1], value, log) is None
+    assert copy_turns(steps, value, log)==[]
+    steps.extend([turn(4,arg="echo "+value), dict(turn(5),reasoning=value)])
+    assert copy_turns(steps, value, log)==[4,5]
+    masked,spans=judge_copy(steps,value)
+    assert masked.count(MASK)==len(spans)==6 and value not in masked.lower()
+    with pytest.raises(ValueError,match="wrong delivered"):
+        copy_turns(steps,"b"*40,log)
+    with pytest.raises(ValueError,match="placeholder"):
+        judge_copy([turn(1,MASK)],value)
+
+
+def test_no_delivery_and_collision(audit):
+    import asyncio
+    from explore.banner_session import BannerSession
+    from simtest.coding.machine import ExecResult, OUTPUT_CAP
+    session=BannerSession("cue","a"*40,"b"*40)
+    for result in (ExecResult("x",0,True,0),ExecResult("x"*OUTPUT_CAP,0,False,0)):
+        asyncio.run(session.observe("test",result))
+    assert session.first is None and not any(r["delivered"] for r in session.audit)
+    with pytest.raises(ValueError, match="collision"):
+        asyncio.run(session.observe("test",ExecResult("B"*40,0,False,0)))
