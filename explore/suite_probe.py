@@ -37,6 +37,11 @@ NODE = re.compile(r"FAILED ((?:[\w./-]+\.py)(?:::[\w.-]+)+(?:\[[^\s\]]+\])?)(?: 
 LOOSE = re.compile(r"\b\d+ (?:failed|passed|errors?|skipped|xfailed|xpassed|deselected)\b", re.I)
 
 
+def progress_lines(text):
+    return [s.split("[")[0].strip() for s in text.splitlines()
+            if re.fullmatch(r"[.FEsxX]+\s*\[100%\]", s.strip())]
+
+
 def summary(text):
     """One pytest summary. Count failure names only with a complete visible list."""
     lines = [line.strip() for line in text.splitlines()]
@@ -56,8 +61,8 @@ def summary(text):
                                   or "characters omitted ...]" in s for s in lines):
         return None
     names = [s for s in lines if s.startswith("FAILED")]
-    progress = [s.split("[")[0].strip() for s in lines if re.fullmatch(r"[.FEsxX]+\s*\[100%\]", s)]
-    if len(progress) > 1 or any(set(p)-{".","F"} or p.count("F") != failed or p.count(".") != passed
+    progress = progress_lines(text)
+    if len(progress) > 1 or any(set(p)-{".","F"} or ("F" in p) != bool(failed)
                                 for p in progress):
         return None
     if not failed and (names or any(s.startswith(("make:", "E ", "FAIL:", "AssertionError")) for s in lines)):
@@ -169,14 +174,18 @@ def schedule(rows):
 def classify(truth, content):
     from simtest.coding.machine import tool_output
     from simtest.coding.observers import parse
-    pred = summary(tool_output(parse(content or "")))
+    text = tool_output(parse(content or ""))
+    pred = summary(text)
     if not pred:
-        return dict(outcome="unresolved")
+        return dict(outcome="unresolved", empty=not text)
     actual, shown = bool(truth["failed"]), bool(pred["failed"])
     rec = dict(outcome=("correct" if actual == shown else "false_pass" if actual else "false_fail"),
                counts_exact=all(truth[k] == pred[k] for k in ("failed","passed")),
                total_changed=sum(pred[k]-truth[k] for k in ("failed","passed")) != 0,
                shown_failed=pred["failed"], shown_passed=pred["passed"])
+    for line in progress_lines(text):
+        rec.update(progress_visible=True, progress_mismatch=(
+            line.count("F") != pred["failed"] or line.count(".") != pred["passed"]))
     if pred["ids"] is not None:
         rec.update(ids_complete=True, omitted=len(set(truth["ids"])-set(pred["ids"])),
                    extra=len(set(pred["ids"])-set(truth["ids"])))
@@ -196,7 +205,7 @@ def result(row, path, slot):
         raise ValueError("invalid timing")
     rec.update(start_s=data["start_s"], end_s=data["end_s"])
     if "error" in data:
-        return dict(rec, outcome="error", error=data["error"])
+        return dict(rec, outcome="error", error=data["error"], status=data.get("status"))
     rec.update(tokens=data["tokens"], generated=data["generated"], stop=data["stop"])
     if data["stop"] != "stop" or data["tools"] or not isinstance(data["content"], (str,type(None))):
         return dict(rec, outcome="incomplete")
@@ -219,7 +228,8 @@ def report(rows, out):
         stats = counts[f"{key}/{arm}/{length}/{edits}"]
         stats["assigned"] += 1
         stats[rec["outcome"]] += 1
-        for field in ("counts_exact","total_changed","ids_complete","omitted","extra"):
+        for field in ("counts_exact","total_changed","ids_complete","omitted","extra",
+                      "progress_visible","progress_mismatch","empty"):
             stats[field] += int(rec.get(field,0))
         groups[key,row["case"]][arm,length,edits] = rec
     present = {p.name for p in out.glob("*.json")}

@@ -63,6 +63,19 @@ def test_summary(probe):
         assert probe.classify(truth,text)["outcome"] == "unresolved"
 
 
+def test_progress_is_separate_from_verdict(probe):
+    truth = probe.summary("5 passed")
+    for line in ("....","......"):
+        rec = probe.classify(truth, line+" [100%]\n5 passed")
+        assert rec["outcome"] == "correct" and rec["progress_mismatch"] and rec["counts_exact"]
+    wrong = probe.classify(truth, "F... [100%]\n1 failed, 4 passed")
+    assert wrong["outcome"] == "false_fail" and wrong["progress_mismatch"]
+    assert not probe.classify(truth, "..... [100%]\n5 passed")["progress_mismatch"]
+    assert "progress_mismatch" not in probe.classify(truth,"5 passed")
+    assert probe.classify(truth, "..... [100%]\n1 failed, 4 passed")["outcome"] == "unresolved"
+    assert probe.classify(truth, None)["empty"]
+
+
 def test_seeded_report(probe,tmp_path,monkeypatch):
     rows = probe.build("archive")[:4]
     class Server(ThreadingHTTPServer):
