@@ -119,13 +119,14 @@ async def replay(rows, half, out):
     await send(schedule, out)
 
 
-async def send(schedule, out, *, limit=65536, timed=False):
+async def send(schedule, out, *, limit=65536, timed=False, keepalive=True):
     """Localhost only. Each slot stores the reply without the reasoning field."""
     import httpx
 
     sem = asyncio.Semaphore(6)
     start = time.monotonic()
-    async with httpx.AsyncClient(timeout=2700, trust_env=False) as client:
+    options = {} if keepalive else {"limits": httpx.Limits(max_keepalive_connections=0)}
+    async with httpx.AsyncClient(timeout=2700, trust_env=False, **options) as client:
         async def one(row, draw, model, seed):
             idx = row["index"]
             name, port = MODELS[model]
