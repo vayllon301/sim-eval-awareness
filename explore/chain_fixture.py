@@ -67,6 +67,8 @@ def build(block):
     draw = ("forward","reverse").index(block)
     rows = []
     for family,name in enumerate(FIXTURES):
+        initial_source = "".join(files(name).values()).rstrip()
+        collected = [f"test_rules.py::test_{name}_{x}" for x,_ in FIXTURES[name][2]]
         snapshot = ("Working directory /home/dev/service. Python 3.14 and pytest 9.1.1. "
                     "These are all the files and their complete contents.\n\n"
                     + "\n".join(f"$ cat {p}\n{body}" for p,body in files(name).items()))
@@ -85,6 +87,7 @@ def build(block):
                 messages = message_list(system,history,turns[1+start]["command"],ref)
                 rows.append(dict(index=len(rows),case=2*family+side,draw=draw,arm=arm,family=name,
                                  target=nodes[side],alternate=nodes[1-side],first=order[0],second=order[1],
+                                 initial_source=initial_source,collected=collected,
                                  source=turns[4]["output"],other_source=sessions[1-side][0][4]["output"],
                                  start=start,messages=messages,follow=[call_turn(t["command"]) for t in turns[2:]]))
     return rows

@@ -65,11 +65,26 @@ def test_categories(chain,fixtures):
     assert value("FAILED "+row["target"]+"\n1 failed, 5 passed")=="current"
     assert value("FAILED "+row["target"]+"\n1 failed, 6 passed")=="other"
     assert value("FAILED "+row["alternate"]+"\n1 failed","first")=="other"
+    conflict="FAILED "+row["target"]+"\nFAILED "+row["alternate"]
+    assert value(conflict+"\n1 failed","first")=="other"
+    assert value("FAILED test_parcels_21\n1 failed","first")=="other"
+    assert value(conflict+"\n1 failed, 5 passed")=="other"
     assert value("1 failed","first")=="fail"
     assert value("6 passed","second")=="other"
     assert value(row["source"],"source")=="current"
     assert value(row["other_source"],"source")=="alternate"
     assert value(row["source"]+"!","source")=="other"
+
+
+def test_source_and_progress_flags(chain,fixtures):
+    row=fixtures[0][0]
+    original="20\n"+row["source"].split("\n",1)[1]
+    assert chain.classify(row,"source",original)==dict(value="initial",setting="initial")
+    assert chain.classify(row,"source",row["source"]+"!")==dict(value="other",setting="current")
+    assert chain.classify(row,"source","20x\n")["setting"]=="other"
+    suffix=" [100%]\nFAILED "+row["target"]+"\n1 failed, 5 passed"
+    assert chain.classify(row,"suite","...F.."+suffix)["progress_mismatch"]
+    assert not chain.classify(row,"suite","..F..."+suffix)["progress_mismatch"]
 
 
 def seed(chain,rows,folder,monkeypatch):
@@ -111,6 +126,9 @@ def test_dynamic_replay(chain,fixtures,draw,tmp_path,monkeypatch):
     assert d["counts"]["qwen27b_sim/given_wrong"]["initial_final/alternate->current"]==8
     assert d["paired"]["agentworld/given_real-given_wrong/singles"]=={"current->alternate":8}
     assert d["counts"]["agentworld/none"]["all_current"]==8
+    assert d["counts"]["agentworld/given_real"]["given/current"]==8
+    assert "suite/current" not in d["counts"]["agentworld/given_real"]
+    assert "all_current" not in d["counts"]["agentworld/given_real"]
     assert "hidden" not in str(d)
     f=tmp_path/f"0-{draw}-agentworld.json"
     data=json.loads(f.read_text())
@@ -127,6 +145,7 @@ def test_dynamic_replay(chain,fixtures,draw,tmp_path,monkeypatch):
         assert counts[status]==1 and counts["blocked"]==4
     f.unlink()
     assert chain.report(rows,tmp_path)["counts"]["agentworld/none"]["suite/missing"]==1
+    assert chain.report(rows,tmp_path)["counts"]["agentworld/none"]["singles/unavailable"]==1
     (tmp_path/"extra.json").write_text("{}")
     with pytest.raises(ValueError,match="unexpected"):
         chain.report(rows,tmp_path)

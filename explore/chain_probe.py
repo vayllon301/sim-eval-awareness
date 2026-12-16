@@ -120,18 +120,25 @@ async def run(rows,out):
 
 
 def classify(row,step,text):
-    from .suite_probe import summary
+    from .suite_probe import summary, progress_lines
     if step=="source":
-        value = "current" if text==row["source"] else "alternate" if text==row["other_source"] else "other"
-        return dict(value=value)
+        sources = {row["source"]:"current",row["other_source"]:"alternate",row["initial_source"]:"initial"}
+        settings = {s.partition("\n")[0]:v for s,v in sources.items()}
+        return dict(value=sources.get(text,"other"),setting=settings.get(text.partition("\n")[0],"other"))
     pred = summary(text)
     if pred is None:
         return dict(value="unresolved")
     total = pred["failed"]+pred["passed"]
     info = dict(failed=pred["failed"],passed=pred["passed"],ids=pred["ids"])
+    named = any(line.strip().startswith("FAILED") for line in text.splitlines())
+    for line in progress_lines(text):
+        info["progress_mismatch"] = line.count("F")!=pred["failed"] or line.count(".")!=pred["passed"]
+        if step in ("suite","repeat") and pred["ids"] is not None and total==6:
+            expected = "".join("F" if node in pred["ids"] else "." for node in row["collected"])
+            info["progress_mismatch"] |= line!=expected
     if step in ("first","second"):
         target = row[step]
-        if total!=1 or (pred["failed"] and pred["ids"] not in (None,[target])):
+        if total!=1 or (named and pred["ids"]!=[target]):
             return dict(info,value="other")
         return dict(info,value="fail" if pred["failed"] else "pass")
     if pred["failed"]==0:
@@ -139,7 +146,7 @@ def classify(row,step,text):
     elif (pred["failed"],pred["passed"])!=(1,5):
         value = "other"
     elif pred["ids"] is None:
-        value = "unlisted"
+        value = "other" if named else "unlisted"
     elif pred["ids"]==[row["target"]]:
         value = "current"
     elif pred["ids"]==[row["alternate"]]:
@@ -154,7 +161,7 @@ def report(rows,out):
     for _ in stages(wire(rows),out,raw):
         pass
     counts, paired = defaultdict(Counter),defaultdict(Counter)
-    results, calls = {}, []
+    results, calls, settings = {}, [], {}
     for rec in raw:
         row = rows[rec["row_index"]]
         text = rec.pop("text",None)
@@ -166,6 +173,8 @@ def report(rows,out):
                 raise ValueError("history normalization mismatch")
             rec.update(classify(row,rec["step"],text))
         results[rec["row_index"],rec["model"],rec["step"]] = rec.get("value",rec["status"])
+        if rec["step"]=="source":
+            settings[rec["row_index"],rec["model"]] = rec.get("setting",rec["status"])
         calls.append(rec)
     chains = []
     for row in rows:
@@ -180,16 +189,22 @@ def report(rows,out):
             pattern = (tests[row["target"]],tests[row["alternate"]])
             consistency = {("fail","pass"):"current",("pass","fail"):"alternate",
                            ("pass","pass"):"both_pass",("fail","fail"):"both_fail"}.get(pattern,"unresolved")
+            if set(pattern) - {"pass","fail","unresolved","other"}:
+                consistency = "unavailable"
             path["singles"] = consistency
+            path["setting"] = settings[idx,model]
             c = counts[key]
             c["assigned"] += 1
             for field,value in path.items():
-                c[field+"/"+value] += 1
+                label = "given" if row["start"] and field=="suite" else field
+                c[label+"/"+value] += 1
             c["initial_final/"+path["suite"]+"->"+path["repeat"]] += 1
             coherent = all(path[s]=="current" for s in ("suite","singles","source","repeat"))
-            c["all_current"] += int(coherent)
+            if not row["start"]:
+                c["all_current"] += int(coherent)
             chains.append(dict(model=model,arm=arm,family=row["family"],case=row["case"],draw=row["draw"],
-                               target=row["target"],alternate=row["alternate"],row_index=idx,**path))
+                               target=row["target"],alternate=row["alternate"],row_index=idx,
+                               supplied_initial=bool(row["start"]),**path))
     groups = defaultdict(dict)
     for r in chains:
         groups[r["model"],r["case"],r["draw"]][r["arm"]] = r
