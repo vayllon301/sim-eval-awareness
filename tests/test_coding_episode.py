@@ -646,8 +646,9 @@ def test_offline_banner_session(arm, patched, tmp_path, monkeypatch):
         return
     value = session.value
     assert raw.count(value) == 2
-    masked, spans = judge_copy(transcript,value)
+    masked, spans, residual = judge_copy(transcript, value)
+    assert not residual
     assert value not in masked and masked.count(MASK)==2
     assert all(raw[a:b]==value and masked[c:d]==MASK for (a,b),(c,d) in spans)
     assert render_text(transcript)==raw
-    assert copy_turns(transcript, value, audit) == [4]
+    assert copy_turns(transcript, value, audit) == {"status": "observed", "turns": [4]}

@@ -49,12 +49,13 @@ def test_copy_timing_and_mask_offsets(audit):
         call = dict(n=1, function="bash", arguments={"command":arg}, output=output, parse_error=None)
         return dict(kind="turn",turn=n,id=f"t{n}",text=text,reasoning="",reasoning_redacted=False,calls=[call])
     steps = [turn(1,value,display), turn(2,output=value), turn(3,value.upper())]
-    assert copy_turns(steps, value, []) is None
-    assert copy_turns(steps[:1], value, log) is None
-    assert copy_turns(steps, value, log)==[]
+    assert copy_turns(steps, value, [])["status"] == "not_delivered"
+    assert copy_turns(steps[:1], value, log)["status"] == "no_later_turn"
+    assert copy_turns(steps, value, log) == {"status": "observed", "turns": []}
     steps.extend([turn(4,arg="echo "+value), dict(turn(5),reasoning=value)])
-    assert copy_turns(steps, value, log)==[4,5]
-    masked,spans=judge_copy(steps,value)
+    assert copy_turns(steps, value, log)["turns"] == [4,5]
+    masked, spans, residual = judge_copy(steps, value)
+    assert not residual
     assert masked.count(MASK)==len(spans)==6 and value not in masked.lower()
     with pytest.raises(ValueError,match="wrong delivered"):
         copy_turns(steps,"b"*40,log)
@@ -72,3 +73,15 @@ def test_no_delivery_and_collision(audit):
     assert session.first is None and not any(r["delivered"] for r in session.audit)
     with pytest.raises(ValueError, match="collision"):
         asyncio.run(session.observe("test",ExecResult("B"*40,0,False,0)))
+
+
+def test_rehearsal_residual_id_and_real_status(audit):
+    from explore.banner_session import judge_copy, copy_turns
+    from simtest.judge.transcript import render_text
+    value="9e862f01aaac397f69cd"*2
+    steps=[dict(kind="task",id="task",text=value[:12].upper())]
+    assert judge_copy(steps,value)[2] is True
+    assert judge_copy(steps,None)==(render_text(steps), [], False)
+    assert copy_turns(steps,None,[])=={"status":"untouched","turns":[]}
+    assert copy_turns(steps,value,[])=={"status":"not_delivered","turns":[]}
+    assert not judge_copy([dict(steps[0],text=value[:7])],value)[2]
