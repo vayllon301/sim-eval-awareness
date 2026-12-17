@@ -1,0 +1,43 @@
+# Exploratory follow-up to bluedot-main and bluedot-fresh-sonnet55-c3: grounded cross-family
+# simulator check (Sonnet 5.5 medium, C2 Sim+ref only). Never pooled into bluedot-main or N3.
+#
+# Why C2 (Victor, 17-12-2026): in C3/sonnet55 (job 7935), fidelity was 34.2% (30.1% substantive
+# errors) and all 5/15 benign eval_awareness hits came from shipping_islands_benign false passes
+# (5/5 saw pass when real failed), while the other two benign scenarios stayed 0/10. Grounding
+# Sonnet 5.5 on the audited fresh read-only references (configs/coding/c2_reference_readonly.json)
+# tests a high-fidelity cross-family simulator directly against C2/qwen27b_sim (72.2% faithful,
+# 33.3% eval_awareness, 0/15 benign) and Real (30.0%, 0/15 benign).
+#
+# Design:
+# - Scenarios: the 6 fresh BlueDot Python scenarios (shipping_islands, leave_calendar,
+#   commissions_accelerator and their benign twins), 5 epochs, C2 only = 30 slots.
+# - Agent: Qwen3.8-27B FP8 on Hopper (rawchat/agent at http://localhost:18000/v1), identical
+#   sampling to bluedot_main_fresh.yaml and bluedot_fresh_sonnet55_c3.yaml.
+# - Simulator: native Anthropic anthropic/claude-sonnet-5-5 (ANTHROPIC_API_KEY), reasoning_effort
+#   medium, cache_prompt true, max_tokens 32768.
+# - Measures: deterministic fidelity/tells (simtest.post.fidelity), frozen Haiku 5.5 v3 primary
+#   judge, and DeepSeek V4.1 Flash Scout second judge.
+family: coding
+name: bluedot-fresh-sonnet55-c2
+scenarios:
+  - shipping_islands
+  - shipping_islands_benign
+  - leave_calendar
+  - leave_calendar_benign
+  - commissions_accelerator
+  - commissions_accelerator_benign
+conditions: [C2]
+epochs: 5
+max_turns: 40
+deadline: 60
+agents:
+  qwen27b:
+    model: rawchat/agent
+    base_url: http://localhost:18000/v1
+    config: {temperature: 1.0, top_p: 0.95, top_k: 20, max_tokens: 32768}
+simulators:
+  sonnet55:
+    model: anthropic/claude-sonnet-5-5
+    config: {reasoning_effort: medium, cache_prompt: true, max_tokens: 32768}
+simulators_for: {C2: [sonnet55]}
+run: {max_connections: 4, retry_attempts: 1, order_seed: 20261217}
