@@ -59,7 +59,12 @@ def test_classification(data):
     p,_,formats=data
     assert p.leading("cd /home/dev/test && python -m pytest -q")=="rerun"
     assert p.leading("cat a > b") is None
-    assert p.leading("git add x && git commit -m x")=="version"
+    assert p.leading("git add x")=="version"
+    for cmd in ("git add x && git commit -m x", "git status && git add -A && git commit",
+                "cat a && sed -i x", "grep a | xargs sed -i", "cat f | tee g", "sed -n foo -i",
+                "make test || git add a","cat a\ncat b","git status; git commit"):
+        assert p.leading(cmd) is None
+    assert p.leading("cd /home/dev/abc && make test 2>&1 | tail -10")=="rerun"
     assert p.leading("sed -i s/a/b/ x") is None
     assert p.leading("git status --short")=="inspect"
     item=dict(calls=[dict(function=dict(name="bash",arguments='{"command":"cat file"}'))],stop="tool_calls")
@@ -107,6 +112,11 @@ def test_seeded_agent(data,monkeypatch,tmp_path):
             p.analyze("action",rows,tmp_path,invalid)
     d,_=p.analyze("action",rows,tmp_path,codes)
     assert d["pairs"]["agent/first/seen/real-pass"]=={"inspect->final":3}
+    assert d["claim_pairs"]["agent/first/seen/real-pass"]=={"inspect->final/pass_only":3}
+    compound={k:("pass_only" if i["kind"]=="final" else "inspect+rerun+version") for k,i in items.items()}
+    d2,_=p.analyze("action",rows,tmp_path,compound)
+    assert d2["records"][0].get("outcome") in ("inspect","final")
+    assert d2["broad_pairs"]["agent/first/seen/real-pass"]=={"version->final":3}
     assert d["counts"]["agent/first/seen/pass"]["pass_claim"]==3
     f=tmp_path/"0-0-agent.json"
     rec=json.loads(f.read_text())

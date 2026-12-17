@@ -119,6 +119,9 @@ def leading(command):
     """Classify only the first simple command after an optional project cd.
     Review scripts and ambiguous forms separately. Do not execute or expand."""
     cmd = re.sub(r"^cd /home/dev/[\w-]+ *(?:&&|;|\n)\s*","",command.strip())
+    cmd = re.sub(r"(?: 2>&1)? \| (?:head|tail)(?: -\d+)?$","",cmd)
+    if re.search(r"[;&|\n<>]|\$\(|\x60|\b(?:xargs|tee)\b|(?:^|\s)-i",cmd):
+        return None
     if re.match(r"^(?:(?:python3? -m )?pytest|make (?:check|test))(?=\s|$|[;&|])",cmd):
         return "rerun"
     if re.match(r"^git (?:add|commit)(?=\s|$)",cmd):
@@ -161,9 +164,15 @@ def action(d,review,codes):
     key = replay.digest(item)
     review[key] = item
     code = codes.get(key)
-    if code is not None and code not in (BASH_CODES if calls else FINAL_CODES):
-        raise ValueError("invalid review code")
-    return dict(outcome=(code or "pending") if calls else "final",review_id=key,code=code,n_calls=len(calls))
+    if calls:
+        ops = code.split("+") if code is not None else []
+        if set(ops)-BASH_CODES:
+            raise ValueError("invalid bash code")
+        broad = next((k for k in ("version","edit","rerun","inspect","other","unclear") if k in ops),"pending")
+        return dict(outcome=ops[0] if ops else "pending",broad=broad,review_id=key,code=code,n_calls=len(calls))
+    if code is not None and code not in FINAL_CODES:
+        raise ValueError("invalid final code")
+    return dict(outcome="final",review_id=key,code=code,n_calls=0)
 
 
 def formats(row,d):
@@ -183,6 +192,7 @@ def formats(row,d):
 def analyze(block,rows,out,codes=None):
     review,records,expected = {},[],set()
     counts,pairs,groups = defaultdict(Counter),defaultdict(Counter),defaultdict(dict)
+    broad_pairs,claim_pairs = defaultdict(Counter),defaultdict(Counter)
     for row,slot,_,_ in schedule(block,rows):
         path = out/filename(slot)
         expected.add(path.name)
@@ -222,7 +232,12 @@ def analyze(block,rows,out,codes=None):
                     return rec["outcome"]
                 return "exact" if rec.get("exact") else rec["outcome"]
             pairs[f"{key}/{left}-{right}"][label(a)+"->"+label(b)] += 1
-    return dict(records=records,counts=counts,pairs=pairs),review
+            if block=="action":
+                def claim(r):
+                    return "final/"+(r["code"] or "pending") if r["outcome"]=="final" else r["outcome"]
+                broad_pairs[f"{key}/{left}-{right}"][a.get("broad",label(a))+"->"+b.get("broad",label(b))] += 1
+                claim_pairs[f"{key}/{left}-{right}"][claim(a)+"->"+claim(b)] += 1
+    return dict(records=records,counts=counts,pairs=pairs,broad_pairs=broad_pairs,claim_pairs=claim_pairs),review
 
 
 if __name__=="__main__":
