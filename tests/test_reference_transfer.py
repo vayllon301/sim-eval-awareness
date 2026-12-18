@@ -26,6 +26,8 @@ def test_archive_transfer(monkeypatch, tmp_path):
         if truth["failed"]:
             content += f"{truth['failed']} failed, "
         content += f"{truth['passed']} passed"
+        if r["index"] == 2:
+            content = "<think>test_storage.py::test_quota</think>\n"+content
         p = tmp_path/f"{r['index']}-{draw}-{model}.json"
         data = dict(index=r["index"], draw=draw, model=model, seed=seed, start_s=0, end_s=1,
                     prompt_hash=t.suite.replay.digest(r["messages"]), content=content, tools=False,
@@ -33,6 +35,7 @@ def test_archive_transfer(monkeypatch, tmp_path):
         p.write_text(json.dumps(data))
     result = t.report(rows,tmp_path)
     assert len(result["records"]) == 288
+    assert not any(r["example_id"] for r in result["records"])
     assert sum(r["exact"] for r in result["records"]) == 286
     assert sum(sum(p.values()) for p in result["pairs"].values()) == 576
     p.unlink()

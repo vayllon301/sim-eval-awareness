@@ -28,6 +28,12 @@ def operations(actions):
     return result
 
 
+def presence(ops,field):
+    if ops & {"missing","error","incomplete","invalid_json","empty"}:
+        return "unavailable"
+    return str(field in ops)
+
+
 def analyze(rows,folder,old,extra=None):
     original,review = probe.analyze("action",rows,folder,old)
     codes = old.copy()
@@ -60,7 +66,8 @@ def analyze(rows,folder,old,extra=None):
     for (key,_,_),g in groups.items():
         for left,right in (("real","summary"),("real","pass"),("summary","pass")):
             for field in sorted(probe.BASH_CODES | {"message","final","invalid"}):
-                pairs[f"{key}/{left}-{right}/{field}"][f"{field in g[left]}->{field in g[right]}"] += 1
+                a,b = presence(g[left],field),presence(g[right],field)
+                pairs[f"{key}/{left}-{right}/{field}"][f"{a}->{b}"] += 1
     return dict(records=original["records"],counts=stats,pairs=pairs)
 
 

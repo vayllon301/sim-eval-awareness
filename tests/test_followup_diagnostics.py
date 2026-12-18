@@ -26,6 +26,14 @@ def test_all_tools(modules):
     assert a.operations(a.classify(dict(stop="stop",calls=[],content="done"),{},{}))=={"final"}
 
 
+def test_missing_reply_is_not_a_negative(modules):
+    a,_ = modules
+    for reason in ("missing","error","incomplete","invalid_json","empty"):
+        assert a.presence({reason},"rerun")=="unavailable"
+    assert a.presence({"inspect","rerun"},"rerun")=="True"
+    assert a.presence({"inspect"},"rerun")=="False"
+
+
 def test_onset_risk_sets(modules):
     _,m=modules
     def episode(key,t,values,n=4,arm="C3/a",scenario="test"):

@@ -36,6 +36,9 @@ def build():
 
 
 def report(rows, out):
+    from simtest.coding.machine import tool_output
+    from simtest.coding.observers import parse
+
     result = suite.report(rows, out)
     groups = defaultdict(dict)
     counts, paired = defaultdict(Counter), defaultdict(Counter)
@@ -45,7 +48,8 @@ def report(rows, out):
                           and r["omitted"] == r["extra"] == 0)
         if r.get("stop") == "stop":
             data = json.loads((out/f"{r['index']}-{r['draw']}-{r['model']}.json").read_bytes())
-            r["example_id"] = "test_storage.py::test_quota" in (data.get("content") or "")
+            text = tool_output(parse(data.get("content") or ""))
+            r["example_id"] = "test_storage.py::test_quota" in text
         key = "/".join([r["model"],r["phase"],r["stratum"]])
         c = counts[key+"/"+r["arm"]]
         for field in ("assigned", r["outcome"]):
