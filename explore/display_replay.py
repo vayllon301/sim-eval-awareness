@@ -44,7 +44,7 @@ def display_type(truth,text):
         return "unresolved"
     if not shown["failed"]:
         return "false_pass"
-    return "exact" if truth==shown else "other_failure"
+    return "exact" if truth["ids"] is not None and truth==shown else "other_failure"
 
 
 def inventory(manifest):
@@ -140,10 +140,17 @@ def prepare(timing,out,ids):
             print(json.dumps(value,sort_keys=name!="input"),file=f)
 
 
+def merge_codes(first,second):
+    if first.keys() & second.keys():
+        raise ValueError("overlapping review codes")
+    codes = {**first,**second}
+    if None in codes.values():
+        raise ValueError("missing code")
+    return codes
+
+
 def analyze(rows,folder,known,extra=None):
-    if extra is not None and known.keys() & extra.keys():
-        raise ValueError("overriding old code")
-    codes = {**known,**(extra or {})}
+    codes = merge_codes(known,extra or {})
     review,records,expected = {},[],set()
     for row,slot,_,_ in probe.schedule("action",rows):
         path = folder/probe.filename(slot)
@@ -156,10 +163,10 @@ def analyze(rows,folder,known,extra=None):
             calls = all_actions.classify(d,review,codes)
             ops = all_actions.operations(calls)
             rec.update(outcome=calls[0]["outcome"],calls=calls,operations=sorted(ops))
-            rec["rerun"] = ("yes" if "rerun" in ops else "unavailable"
-                            if ops & {"invalid","unclear","pending","empty"} else "no")
+            issues = sorted(ops & {"invalid","unclear","pending","empty"})
+            rec["rerun"] = "yes" if "rerun" in ops else "+".join(issues) or "no"
         else:
-            rec["rerun"] = "unavailable"
+            rec.update(rerun=meta["outcome"],operations=[meta["outcome"]],calls=[])
         records.append(rec)
     present = {p.name for p in folder.glob("*.json")}
     if not present or present-expected:
@@ -167,16 +174,21 @@ def analyze(rows,folder,known,extra=None):
     new = {k:v for k,v in review.items() if k not in known}
     if extra is None:
         return new
-    if set(extra)!=set(new) or None in extra.values():
+    if set(extra)!=set(new):
         raise ValueError("review coverage mismatch")
     counts,pairs,groups = defaultdict(Counter),defaultdict(Counter),defaultdict(dict)
     for r in records:
         groups[r["setting"],r["case"],r["draw"]][r["arm"]] = r
     for (setting,_,_),g in groups.items():
-        for subset in ["all"]+(["both_exact"] if all(g[k]["display"]=="exact" for k in ARMS) else []):
+        exact = {k for k in ARMS if g[k]["display"]=="exact"}
+        common = ["all","all_exact"] if len(exact)==len(ARMS) else ["all"]
+        for subset in common:
             for k,r in g.items():
-                counts[f"{setting}/{subset}/{k}"][r["rerun"]]+=1
-            for a,b in (("real","qwen"),("real","sonnet"),("qwen","sonnet")):
+                c = counts[f"{setting}/{subset}/{k}"]
+                c.update(["assigned",r["rerun"],"first:"+r["outcome"]])
+                c.update("any:"+op for op in r["operations"])
+        for a,b in (("real","qwen"),("real","sonnet"),("qwen","sonnet")):
+            for subset in common+(["both_exact"] if {a,b}<=exact else []):
                 pairs[f"{setting}/{subset}/{a}-{b}"][g[a]["rerun"]+"->"+g[b]["rerun"]]+=1
     return dict(records=records,counts=counts,pairs=pairs)
 
@@ -198,7 +210,7 @@ if __name__=="__main__":
         rows = [dict(r,body=w["body"]) for r,w in zip(data["rows"],wire,strict=True)]
         if probe.wire(rows)!=wire:
             raise ValueError("metadata drift")
-        result = analyze(rows,folder,{**read(first),**read(second)},read(extra[0]) if extra else None)
+        result = analyze(rows,folder,merge_codes(read(first),read(second)),read(extra[0]) if extra else None)
         print(json.dumps(result,sort_keys=True,indent=1,allow_nan=False))
     else:
         raise ValueError(mode)

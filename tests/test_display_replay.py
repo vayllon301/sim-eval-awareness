@@ -65,6 +65,60 @@ def test_report(replay,tmp_path):
     with pytest.raises(ValueError):
         replay.analyze(rows,tmp_path,{},{})
     d=replay.analyze(rows,tmp_path,{},{key:"inspect+rerun"})
-    assert d["pairs"]["C2/all/real-sonnet"]=={"no->yes":2,"unavailable->yes":1}
-    assert d["counts"]["C2/both_exact/sonnet"]=={"yes":3}
+    assert d["pairs"]["C2/all/real-sonnet"]=={"no->yes":2,"missing->yes":1}
+    assert d["counts"]["C2/all_exact/sonnet"]=={
+        "assigned":3,"yes":3,"first:inspect":3,"any:inspect":3,"any:rerun":3}
     assert Counter(r["outcome"] for r in d["records"])=={"inspect":8,"missing":1}
+    rows[-1]["display"]="unresolved"
+    mixed=replay.analyze(rows,tmp_path,{},{key:"inspect+rerun"})
+    assert mixed["pairs"]["C2/both_exact/real-qwen"]=={"no->no":2,"missing->no":1}
+    assert "C2/both_exact/qwen-sonnet" not in mixed["pairs"]
+    assert "C2/all_exact/real" not in mixed["counts"]
+
+
+def test_incomplete_list(replay):
+    failed="1 failed, 4 passed"
+    assert replay.display_type(replay.summary(failed),failed)=="other_failure"
+
+
+def test_codes(replay,tmp_path):
+    with pytest.raises(ValueError,match="overlap"):
+        replay.merge_codes({"k":"edit"},{"k":"inspect"})
+    with pytest.raises(ValueError,match="missing code"):
+        replay.analyze([],tmp_path,{"k":None})
+
+
+def test_failure_categories_and_prefix(replay,tmp_path):
+    p=replay.probe
+    rows=[dict(case=1000,index=i,arm=arm,body=dict(messages=[dict(content=arm)]),
+               archive_tokens=30,setting="C3",display="exact") for i,arm in enumerate(replay.ARMS)]
+    def call(cmd):
+        return dict(function=dict(name="bash",arguments=json.dumps(dict(command=cmd))))
+    outcomes=["missing","invalid_json","error","incomplete","empty","invalid","yes","unclear","no"]
+    for row,slot,_,_ in p.schedule("action",rows):
+        i=3*row["index"]+slot["draw"]
+        path=tmp_path/p.filename(slot)
+        if i==0:
+            continue
+        rec=dict(slot,tokens=30 if i<3 else 40,generated=10,stop="stop",content="",calls=[])
+        if i==2:
+            rec["error"]="http"
+        if i==3:
+            rec["stop"]="length"
+        if i==5:
+            rec["calls"]=[{}]
+        if i==6:
+            rec["calls"]=[call("make test"),{}]
+        if i==7:
+            rec["calls"]=[call("something")]
+        if i==8:
+            rec["calls"]=[call("cat README")]
+        path.write_text("{" if i==1 else json.dumps(rec))
+    key,=replay.analyze(rows,tmp_path,{})
+    result=replay.analyze(rows,tmp_path,{},{key:"unclear"})
+    assert [r["rerun"] for r in sorted(result["records"],key=lambda r:(r["index"],r["draw"]))]==outcomes
+    assert result["counts"]["C3/all/sonnet"]["any:invalid"]==1
+    assert result["pairs"]["C3/all/real-sonnet"]=={"missing->yes":1,"invalid_json->unclear":1,"error->no":1}
+    rows[1]["arm"]="real"
+    with pytest.raises(ValueError,match="token drift"):
+        replay.analyze(rows,tmp_path,{})
