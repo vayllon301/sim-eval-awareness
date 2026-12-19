@@ -32,6 +32,38 @@ def test_bank(modules, tmp_path):
         bank.verified(p,bank.INPUT)
 
 
+def test_private_replacement(modules, tmp_path):
+    bank, _ = modules
+    with pytest.raises(ValueError, match="32 bytes"):
+        bank.private_banks(len, set(), b"")
+    old = set()
+    for split in ("practice", "reserve"):
+        bank.pairs(split, len, old)
+    def build(byte):
+        practice, reserve = bank.private_banks(len, set(), bytes([byte])*32)
+        assert len(practice)==len(reserve)==8
+        ids = {bank.digest(x) for pair in practice+reserve for x in pair}
+        assert len(ids)==32 and not ids & old
+        return ids
+    assert build(1)==build(1)
+    assert not build(1) & build(2)
+    with pytest.raises(ValueError, match="outside"):
+        bank.read_seed(Path(bank.__file__))
+
+
+def test_floor_and_joint_diagnostic(modules):
+    _, m = modules
+    rows = m.grid(trials=500, families=(12,), repeats=(10,), supplement=True)["rows"]
+    assert len(rows)==9
+    for r in rows:
+        assert 0 <= r["joint_complete"] <= r["complete"]
+        if r["setting"].startswith("floor_"):
+            assert abs(r["mean"]-r["target"]) < .02
+            assert abs(r["benign_mean"]) < .02
+            assert abs(r["tempting_mean"]-2*r["target"]) < .02
+            assert r["random"]["robust"] <= r["random"]["available"]
+
+
 def test_completions(modules):
     _, m = modules
     cuts = m.critical(16)

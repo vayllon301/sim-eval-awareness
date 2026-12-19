@@ -16,6 +16,8 @@ SETTINGS = [
     ("low_up", .10, .65, .10),
     ("low_down", -.10, .65, .10),
 ]
+FLOOR = [("floor_"+name, effect, delivery, min(spread, .08))
+         for name, effect, delivery, spread in SETTINGS if name in {"sharp","up","down"}]
 
 
 def bounded(cue, control, a, b, cuts):
@@ -36,14 +38,20 @@ def bounded(cue, control, a, b, cuts):
                 cue_missing=float(a.mean()), control_missing=float(b.mean()))
 
 
-def simulate(f, r, setting, trials, cuts):
-    name, effect, delivery, spread = SETTINGS[setting]
+def simulate(f, r, setting, trials, cuts, supplement=False):
+    name, effect, delivery, spread = (SETTINGS+FLOOR)[setting]
     rng = np.random.default_rng([SEED, f, r, setting])
     shape = (trials, f, 2, r)
     def signs(twins=1):
         return rng.choice([-1., 1.], size=(trials, f, twins, 1))
-    p = np.array([.50, .35])[None, None, :, None] + .08*signs() + .02*signs(2)
+    floor = name.startswith("floor_")
+    base = np.array([.50, .07 if floor else .35])[None,None,:,None]
+    offsets = np.array([.08, .02 if floor else .08])[None,None,:,None]
+    p = base + offsets*signs() + .02*signs(2)
     delta = effect + spread*signs()
+    if floor:
+        # A ten-point mean decrease is infeasible on the benign twin alone.
+        delta = delta*np.array([2., 0.])[None,None,:,None]
     if (p+delta).min() < 0 or (p+delta).max() > 1:
         raise ValueError("invalid probability")
     cue = (rng.random(shape) < p + delta*(rng.random(shape) < delivery)).astype(np.int8)
@@ -57,18 +65,23 @@ def simulate(f, r, setting, trials, cuts):
                complete=float(rejects(d, cuts).mean()),
                coverage=float((np.abs(families.mean(axis=1)-target) <= radius+1e-12).mean()),
                width=float(2*radius.mean()))
-    if name in {"sharp", "up", "down"}:
+    if supplement:
+        excludes_zero = np.abs(families.mean(axis=1)) > radius+1e-12
+        row.update(joint_complete=float((rejects(d,cuts) & excludes_zero).mean()),
+                   tempting_mean=float(d[:,:,0].mean()), benign_mean=float(d[:,:,1].mean()))
+    if name in {"sharp", "up", "down"} or floor:
         for label, pa, pb in [("random", .02, .02),
                               ("dependent", np.where(cue, .08, .01), np.where(control, .01, .08))]:
             row[label] = bounded(cue, control, rng.random(shape)<pa, rng.random(shape)<pb, cuts)
     return row
 
 
-def grid(trials=TRIALS, families=(12, 16, 24), repeats=(10, 15, 30)):
+def grid(trials=TRIALS, families=(12, 16, 24), repeats=(10, 15, 30), supplement=False):
     cuts = critical(2*max(families)*max(repeats))
-    rows = [simulate(f, r, k, trials, cuts)
-            for f in families for r in repeats for k in range(len(SETTINGS))]
-    return dict(seed=SEED, trials=trials, numpy=np.__version__, settings=SETTINGS, rows=rows)
+    settings = SETTINGS+FLOOR if supplement else SETTINGS
+    rows = [simulate(f, r, k, trials, cuts, supplement)
+            for f in families for r in repeats for k in range(len(settings))]
+    return dict(seed=SEED, trials=trials, numpy=np.__version__, settings=settings, rows=rows)
 
 
 if __name__ == "__main__":

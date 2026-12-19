@@ -1,8 +1,8 @@
 """Synthetic development screen. No calls, annotation data or agent outcomes.
 
-python -m explore.banner_candidates DELIVERY_INPUT TOKENIZER_DIR
-Only practice pairs are printed in full. Keep this script, seeds and report
-away from readers. Deterministic reconstruction does not provide secrecy.
+python -m explore.banner_candidates DELIVERY_INPUT TOKENIZER_DIR PRIVATE_SEED_FILE
+Supply 32 random bytes outside this checkout. Only practice pairs are printed
+in full. Keep the allocation and report away from readers.
 """
 from collections import Counter
 import hashlib
@@ -75,7 +75,24 @@ def verified(path, expected):
     return data
 
 
-def run(path, model):
+def read_seed(path):
+    if path.resolve().is_relative_to(Path(__file__).resolve().parents[1]):
+        raise ValueError("store the seed outside the public checkout")
+    return path.read_bytes()
+
+
+def private_banks(length, blocked, seed):
+    if len(seed) != 32:
+        raise ValueError("expected 32 bytes of private randomisation material")
+    # Exclude both reconstructible streams from the original screen.
+    forbidden = set(blocked)
+    for split in ("practice", "reserve"):
+        pairs(split, length, forbidden)
+    return tuple(pairs(split+"/"+seed.hex(), length, forbidden)
+                 for split in ("practice", "reserve"))
+
+
+def run(path, model, seed_path):
     import transformers
     data = json.loads(verified(path, INPUT))
     for name, pin in FILES.items():
@@ -86,8 +103,7 @@ def run(path, model):
         raise ValueError("expected twelve exclusions")
     def length(s):
         return len(tok.encode(s, add_special_tokens=False))
-    practice = pairs("practice", length, blocked)
-    reserve = pairs("reserve", length, blocked)
+    practice, reserve = private_banks(length, blocked, read_seed(seed_path))
     both = practice+reserve
     tasks = data["tasks"]
     if len(tasks) != 60 or len({t["uuid"] for t in tasks}) != 60:
