@@ -69,16 +69,16 @@ def judge_copy(steps, value):
     """Return only the masked string to a reader. Keep offset pairs private.
 
     Half-open character spans refer to the raw and masked renderings. A
-    description or split ID can still leak. The third return value flags any
-    remaining eight-character substring for private review, including chance
-    matches. It must not be sent to a judge.
+    description or unusual separator can still leak. Flag eight-character
+    fragments even across common separators for private review, including
+    chance matches. Never send this flag to a judge.
     """
     raw = render_text(steps)
+    if MASK in raw:
+        raise ValueError("mask placeholder already present")
     if value is None:
         return raw, [], False
     suffix(value)
-    if MASK in raw:
-        raise ValueError("mask placeholder already present")
     parts, spans = [], []
     cursor = 0
     for hit in re.finditer(value, raw, flags=re.IGNORECASE | re.ASCII):
@@ -87,7 +87,7 @@ def judge_copy(steps, value):
         spans.append((hit.span(), (offset, offset + len(MASK))))
         cursor = hit.end()
     masked = "".join(parts) + raw[cursor:]
-    lower = masked.lower()
+    lower = re.sub(r"[\s_.:-]+", "", masked.lower())
     residual = any(value[i:i+8] in lower for i in range(len(value)-7))
     return masked, spans, residual
 

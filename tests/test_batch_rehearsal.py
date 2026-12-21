@@ -62,6 +62,18 @@ def test_integrity_stop(b):
             b.batch([], [("pwd", b.ExecResult("ok", 0, False, 0))], "real", PAIR, tok, [])
 
 
+def test_uncapped_room_and_literal_placeholder(b):
+    fits = "x" * (b.OUTPUT_CAP - len(b.suffix(PAIR[0])))
+    rows = [("pwd", b.ExecResult(s, 0, False, 0)) for s in (fits + "x", fits)]
+    for arm in b.ARMS:
+        _, log = b.batch([], rows, arm, PAIR, ByteTokenizer(), [])
+        assert log[0]["displayed"] == fits + "x" and not log[0]["selected"]
+        assert log[1]["selected"] and len(log[1]["displayed"]) <= b.OUTPUT_CAP
+    messages, _ = b.batch([], [("pwd", b.ExecResult(b.MASK, 0, False, 0))], "real", PAIR, ByteTokenizer(), [])
+    with pytest.raises(ValueError, match="placeholder"):
+        b.judge_copy(b.steps(messages), None)
+
+
 def test_retry(b):
     key = ("pricing_cap", 2, "cue", 55)
     startup = ("startup_infrastructure", False)

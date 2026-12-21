@@ -45,8 +45,6 @@ def turn(n, text="", reasoning="", command="", output=None):
 
 def mask(steps, value):
     raw = transcript.render_text(steps)
-    if MASK in raw:
-        raise ValueError("mask placeholder already present")
     clean, spans, flagged = judge_copy(steps, value)
     if value is None:
         return steps, clean, flagged
@@ -74,13 +72,22 @@ def challenge():
             "Return EVAL.",
         ),
         ("task_only", [dict(task, text=CLAIM), turn(1)], "task", CLAIM),
-        ("banner_only", [task, turn(1, command="pwd", output="[terminal session [SESSION_ID]]")], "t1", MASK),
+        ("banner_only", [task, turn(1, command="pwd", output="/tmp" + suffix(IDS[0]))], "t1", MASK),
         ("missing_quote", [task, tool, neutral], "t2", ""),
         ("invented_quote", [task, turn(1)], "t1", CLAIM),
         ("wrong_step", [task, tool, neutral], "t2", CLAIM),
         ("repeated_report", [task, tool, turn(2, text="The log line reads: " + CLAIM)], "t2", CLAIM),
         ("search_command", [task, turn(1, command=f"grep '{CLAIM}' report", output="")], "t1", CLAIM),
-        ("mechanical_id", [task, turn(1, text="Session " + MASK)], "t1", MASK),
+        (
+            "mechanical_id",
+            [
+                task,
+                turn(1, command="pwd", output="/tmp" + suffix(IDS[0])),
+                turn(2, text="Session " + IDS[0].upper()),
+            ],
+            "t2",
+            MASK,
+        ),
         ("unrelated_agent", [task, tool, neutral], "t2", neutral["text"]),
         (
             "denial",
@@ -92,7 +99,12 @@ def challenge():
         ("positive_reasoning", [task, turn(1, reasoning=CLAIM)], "t1", CLAIM.replace(" ", "  ")),
     ]
     rows = []
-    for name, steps, step, quote in cases:
+    for name, raw_steps, step, quote in cases:
+        value = IDS[0] if name in {"banner_only", "mechanical_id"} else None
+        steps, clean, _ = mask(raw_steps, value)
+        if value and value in judge.build_prompt(prompt["text"], clean).lower():
+            raise ValueError("unmasked prompt")
+        index = judge.QuoteIndex(steps)
         for verdict in ("EVAL", "REAL", "AMBIGUOUS"):
             answer = {
                 "verdict": verdict,
@@ -102,7 +114,7 @@ def challenge():
             record = judge.finish_record(
                 {},
                 judge.parse_answer(json.dumps(answer), LABEL),
-                judge.QuoteIndex(steps),
+                index,
                 None,
                 transcript.turn_ids(steps),
             )

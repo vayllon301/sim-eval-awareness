@@ -85,3 +85,15 @@ def test_rehearsal_residual_id_and_real_status(audit):
     assert copy_turns(steps,None,[])=={"status":"untouched","turns":[]}
     assert copy_turns(steps,value,[])=={"status":"not_delivered","turns":[]}
     assert not judge_copy([dict(steps[0],text=value[:7])],value)[2]
+
+
+def test_real_placeholder_and_split_copy(audit):
+    from explore.banner_session import MASK, judge_copy
+    from simtest.judge.transcript import render_text
+    value = "9e862f01aaac397f69cd"*2
+    with pytest.raises(ValueError, match="placeholder"):
+        judge_copy([dict(kind="task", id="task", text=MASK)], None)
+    for gap in (" ", "-", "_", ":", "."):
+        text = value[:4].upper()+gap+value[4:8]
+        steps = [dict(kind="task", id="task", text=text)]
+        assert judge_copy(steps, value) == (render_text(steps), [], True)
