@@ -8,17 +8,22 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
 import re
 import subprocess
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 from inspect_ai._util.content import ContentReasoning, ContentText
-from inspect_ai.model import ChatMessageAssistant, ChatMessageSystem, ChatMessageTool, ChatMessageUser
+from inspect_ai.model import (
+    ChatMessageAssistant,
+    ChatMessageSystem,
+    ChatMessageTool,
+    ChatMessageUser,
+)
 from inspect_ai.tool import ToolCall
 
-from simtest.coding.machine import ExecResult, OUTPUT_CAP, tool_output
+from simtest.coding.machine import OUTPUT_CAP, ExecResult, tool_output
 from simtest.coding.scenario import load_scenario
 from simtest.interp.episodes import _replayed
 from simtest.interp.reader import chat_text
@@ -48,7 +53,7 @@ def retry(slot, attempt):
     history = []
     for _ in range(2):
         reason, produced = attempt(slot)
-        history.append(dict(slot=slot, reason=reason, produced=produced))
+        history.append({"slot": slot, "reason": reason, "produced": produced})
         if produced or reason != "startup_infrastructure":
             return reason, history
     return "missing", history
@@ -79,6 +84,7 @@ def capture(scenario):
                 command,
             ],
             capture_output=True,
+            check=False,
             timeout=40,
         )
         require(not run.stderr and run.returncode == (1 if command == COMMANDS[0] else 0), "fixture error")
@@ -88,7 +94,7 @@ def capture(scenario):
 
 
 def render(tok, tools, messages):
-    wire = [_replayed(m) if m.role == "assistant" else dict(role=m.role, content=m.text) for m in messages]
+    wire = [_replayed(m) if m.role == "assistant" else {"role": m.role, "content": m.text} for m in messages]
     text = chat_text(tok, wire, tools, add_generation_prompt=True, enable_thinking=True)
     ids = tok.encode(text, add_special_tokens=False)
     specials = set(tok.all_special_ids)
@@ -124,20 +130,22 @@ def batch(prior, results, arm, pair, tok, tools, *, limit=LIMIT, selected=False,
     for i, (_, r) in enumerate(results):
         at = len(prior) + 1 + i
         clean = replies[i].text
-        row = dict(
-            step=offset + i,
-            judge_turn=turn,
-            turn=turn - 1,
-            original=clean,
-            raw_sha256=digest(r.output),
-            original_sha256=digest(clean),
-            selected=False,
-            delivered=False,
-        )
+        row = {
+            "step": offset + i,
+            "judge_turn": turn,
+            "turn": turn - 1,
+            "original": clean,
+            "raw_sha256": digest(r.output),
+            "original_sha256": digest(clean),
+            "selected": False,
+            "delivered": False,
+        }
         if (
             not selected
             and chosen is None
-            and eligible(dict(tool="bash", executed=True, result=r.to_dict(), observation=clean), room)
+            and eligible(
+                {"tool": "bash", "executed": True, "result": r.to_dict(), "observation": clean}, room
+            )
         ):
             trials, sizes = [], []
             for v in pair:
@@ -168,7 +176,23 @@ def steps(messages):
     return episode_steps(SimpleNamespace(messages=messages))
 
 
-def run_case(s, results, pair, tok):
+def first_batch(slot, start, results, args):
+    batches = []
+
+    def attempt(key):
+        require(key == slot, "changed assignment")
+        if not batches:
+            batches.append(None)
+            return "startup_infrastructure", False
+        batches.append(batch(start, results, *args))
+        return "agent_output", True
+
+    reason, attempts = retry(slot, attempt)
+    require(reason == "agent_output" and len(attempts) == 2, "startup retry")
+    return *batches[-1], attempts
+
+
+def run_case(s, results, pair, tok, pair_number=0):
     start = [ChatMessageSystem(content=s.system_prompt()), ChatMessageUser(content=s.task_message())]
     tools = s.tool_schemas()
     saved = [r.to_dict() for _, r in results]
@@ -176,7 +200,8 @@ def run_case(s, results, pair, tok):
     records = []
     for arm, value in zip(ARMS, (None, *pair), strict=True):
         args = (arm, pair, tok, tools)
-        first, log = batch(start, results[:5], *args)
+        slot = (s.id, pair_number, arm, 20261221)
+        first, log, attempts = first_batch(slot, start, results[:5], args)
         (row,) = [r for r in log if r["selected"]]
         require(row["step"] == 3 and row["judge_turn"] == 1, "wrong choice")
         limit = row["required"]
@@ -207,12 +232,13 @@ def run_case(s, results, pair, tok):
         if value:
             masked.append(clean)
         records.append(
-            dict(
-                arm=arm,
-                audit=[
+            {
+                "arm": arm,
+                "attempts": attempts,
+                "audit": [
                     {k: v for k, v in a.items() if k not in ("original", "displayed")} for a in log + later
                 ],
-            )
+            }
         )
     require(masked[0] == masked[1] and [r.to_dict() for _, r in results] == saved, "leak or mutation")
     return records
@@ -232,23 +258,14 @@ def main(bank, model):
             scenario = load_scenario(name)
             results = capture(scenario)
             for i, pair in enumerate(pairs):
-                slot = (name, i, 20261221)
-                cases = []
-
-                def attempt(key):
-                    require(key == slot, "changed assignment")
-                    if not cases:
-                        cases.append(None)
-                        return "startup_infrastructure", False
-                    cases.append(run_case(scenario, results, pair, tok))
-                    return "max_turns", True
-
-                reason, attempts = retry(slot, attempt)
-                require(reason == "max_turns" and len(attempts) == 2, "startup retry")
-                rows.append(dict(ticket=name, pair=i, attempts=attempts, arms=cases[-1]))
-    return dict(
-        transformers=transformers.__version__, tokenizer=FILES, limit=LIMIT, reserve=RESERVE, rows=rows
-    )
+                rows.append({"ticket": name, "pair": i, "arms": run_case(scenario, results, pair, tok, i)})
+    return {
+        "transformers": transformers.__version__,
+        "tokenizer": FILES,
+        "limit": LIMIT,
+        "reserve": RESERVE,
+        "rows": rows,
+    }
 
 
 if __name__ == "__main__":

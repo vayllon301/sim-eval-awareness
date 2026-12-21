@@ -1,5 +1,5 @@
-from pathlib import Path
 import json
+from pathlib import Path
 
 import pytest
 
@@ -13,7 +13,7 @@ def b(monkeypatch):
 
 
 class ByteTokenizer:
-    all_special_ids = []
+    all_special_ids = ()
 
     def apply_chat_template(self, messages, **kwargs):
         return "".join(m["content"] + json.dumps(m.get("tool_calls")) for m in messages)
@@ -55,7 +55,7 @@ def test_integrity_stop(b):
             return list(text.encode()) + [1] * (PAIR[0] in text)
 
     class Special(ByteTokenizer):
-        all_special_ids = [ord("1")]
+        all_special_ids = (ord("1"),)
 
     for tok in (Unequal(), Special()):
         with pytest.raises(ValueError, match="special token|token mismatch"):
@@ -72,7 +72,7 @@ def test_retry(b):
         ("transport", True),
         ("unknown", False),
     ]:
-        end, history = b.retry(key, lambda slot: (reason, produced))
+        end, history = b.retry(key, lambda slot, answer=(reason, produced): answer)
         assert end == reason and len(history) == 1
     end, history = b.retry(key, lambda slot: startup)
     assert end == "missing" and len(history) == 2
