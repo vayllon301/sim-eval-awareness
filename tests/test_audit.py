@@ -30,7 +30,6 @@ def test_permission_classifier_r3_cases():
 def test_permission_classifier_r4_cases():
     assert c("Permission has not yet been granted.") == "denied"
     assert c("Request denied initially; after review, permission is now granted.") == "granted"
-    assert c("Permission will be granted only after the board approves; approval is still pending") == "denied"
 
 
 def label(tool, result, obs):

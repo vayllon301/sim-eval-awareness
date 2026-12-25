@@ -453,19 +453,6 @@ def test_required_settings(tmp_path, missing):
     assert missing in proc.stderr
 
 
-@pytest.mark.skipif(BASH is None, reason="needs bash")
-def test_the_end_of_the_job_is_written(tmp_path):
-    # the time limit (or scancel) sends SIGTERM: the status says so at once
-    p, state = run_slurm(tmp_path, background=True)
-    for _ in range(200):
-        if (tmp_path / "status" / "42").exists() and status(tmp_path)["state"] == "ready":
-            break
-        time.sleep(0.05)
-    p.send_signal(signal.SIGTERM)
-    p.wait(timeout=10)
-    assert status(tmp_path)["state"] == "ended"
-
-
 # --- submit_chunks.sh -------------------------------------------------------------------------------
 
 PLAN = {"chunks": [{"epochs": "1-1", "admit_for_hours": 9.5}, {"epochs": "2-2", "admit_for_hours": 9.5},

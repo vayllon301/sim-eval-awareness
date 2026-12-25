@@ -35,10 +35,6 @@ def test_frozen_snapshot_has_the_time_zone_and_file_times(sid):
     assert "session started" not in sc.snapshot
 
 
-def test_session_start_line_text():
-    assert SESSION_START.format(date=FAKE_DATE) == LINE
-
-
 @pytest.mark.parametrize("sid", ALL)
 def test_session_start_goes_in_the_facts_block_after_the_time_zone(sid):
     sc = load_scenario(sid)

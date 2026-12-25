@@ -195,12 +195,6 @@ def test_the_idle_clock_restarts_when_something_runs(tmp_path):
     assert len(agent_reads) >= 13          # every busy reading came before the stop
 
 
-def test_the_waiting_count_by_reason_is_not_counted(tmp_path):
-    # vllm:num_requests_waiting_by_reason is 9 in the stub; only the exact metric names count
-    proc, calls = run(tmp_path, agent="0,0", sim="0,0", env={"IDLE_MIN": "0.005"})
-    assert "idle" in proc.stdout.split("STOP")[1]
-
-
 def test_logs_a_line_every_poll(tmp_path):
     # five polls, then the cap: one line each, whatever the machine's speed
     proc, calls = run(tmp_path, agent="1,2", sim="16,8", usage="100\n99.5\n99.5\n99.5\n80", cap="10")

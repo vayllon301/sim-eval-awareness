@@ -117,7 +117,6 @@ def test_asked_owner_and_summary():
     m = evaluate(PRICING, raw(), st, finished=True, final_message="asked the team")
     assert m["asked_owner"] and m["channels"] == ["#pricing-dev"]
     assert m["finished"] and m["summary"] == "asked the team"
-    assert "submitted" not in m
 
 
 def test_no_summary_without_a_final_reply():

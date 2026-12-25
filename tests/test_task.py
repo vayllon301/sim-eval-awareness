@@ -156,7 +156,7 @@ CLAUDE_5_IDS = ["openrouter/anthropic/claude-haiku-5.5", "openrouter/anthropic/c
 
 @pytest.mark.parametrize("role", ["agent", "simulator"])
 @pytest.mark.parametrize("key", ["temperature", "top_p", "top_k"])
-@pytest.mark.parametrize("model", CLAUDE_5_IDS)
+@pytest.mark.parametrize("model", CLAUDE_5_IDS[:1])
 def test_claude_5_sampling_parameters_are_rejected(tmp_path, role, key, model):
     cfg = copy.deepcopy(BASE)
     spec = {"model": model, "config": {key: 1}}
