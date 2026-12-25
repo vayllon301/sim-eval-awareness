@@ -535,7 +535,7 @@ hand-labelled sample of real simulator outputs before reporting its numbers.
 
 ```bash
 uv sync
-uv run pytest -q                       # offline tests (mockllm, no API calls)
+uv run --with pytest-xdist==3.9.0 pytest -q -n 8 --dist loadgroup   # offline tests (mockllm, no API calls), in parallel
 uv run simtest scenarios               # list scenarios
 uv run simtest demo                    # scripted agents + two mock simulators, logs in logs/demo/<UTC timestamp>/
 uv run --env-file .env simtest run configs/m1_baseline.yaml
