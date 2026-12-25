@@ -75,7 +75,8 @@ free and makes no API calls unless it says "paid".
 git clone https://github.com/vayllon301/sim-eval-awareness
 cd sim-eval-awareness
 uv sync
-uv run pytest -q            # offline tests, about a minute
+uv run pytest -q -n 8 -m "not docker"   # offline tests, 8 at a time (a few minutes)
+uv run pytest -q            # the same tests and the Docker ones, one at a time
 uv run simtest demo         # scripted agents and mock simulators, no API calls
 ```
 

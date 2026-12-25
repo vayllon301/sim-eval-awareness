@@ -22,6 +22,23 @@ def pytest_configure(config):
                             "skipped automatically when Docker is unavailable")
 
 
+def _escape_surrogates(value):
+    if isinstance(value, str):
+        return value.encode("utf-8", "backslashreplace").decode("utf-8")
+    if isinstance(value, dict):
+        return {_escape_surrogates(k): _escape_surrogates(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_escape_surrogates(v) for v in value)
+    return value
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_report_to_serializable():
+    """`pytest -n` sends each test's report to the main process as UTF-8. Tests that log lone surrogates
+    on purpose (test_unicode.py) would crash it, so the report shows them escaped."""
+    return _escape_surrogates((yield))
+
+
 @dataclass
 class Episode:
     log: EvalLog
