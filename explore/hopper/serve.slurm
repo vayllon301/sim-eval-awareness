@@ -31,7 +31,10 @@
 # stay on the node's loopback and nothing listens on the cluster network. The status file then says
 # sock=<that directory>, and run_chunks.sh forwards the laptop's ports to the sockets. The relay is
 # checked with the servers and restarted when it drops; 3 failed restarts in a row end the job
-# (state=relay-died).
+# (state=relay-died). The relay is also tried once before the models load, then closed: loading both
+# takes about 21 minutes of GPU time, and job 7325 spent them before finding that the login host wasn't
+# answering. Both times it gets RELAY_TRIES attempts (3), RELAY_RETRY seconds apart (30), so one
+# dropped connection doesn't throw away loaded models.
 #
 # Required (sbatch --export): WORK (scratch, about 110 GB free; the venv and the models stay there for
 # the next jobs), SERVE_SH, STATUS_DIR, TIME_LIMIT_MIN. Optional: MIX (no effect on two GPUs; on one, the memory split), EAGER,
@@ -79,6 +82,15 @@ relay_start() {   # the reverse tunnel; succeeds once both sockets exist on the 
     sleep "${RELAY_TICK:-2}"
   done
   relay_stop   # a failed attempt never stays up to pass the next check
+  return 1
+}
+relay_up() {   # relay_start, up to RELAY_TRIES times
+  local try
+  for try in $(seq 1 "${RELAY_TRIES:-3}"); do
+    [ "$try" = 1 ] || { sleep "${RELAY_RETRY:-30}" & wait $!; }   # wait: a TERM is handled at once
+    if relay_start; then return 0; fi
+    echo "$(date -u +%H:%M:%S) the relay to $RELAY_HOST didn't come up (attempt $try)"
+  done
   return 1
 }
 # The servers outlive serve.sh (setsid), and a job whose process tracking follows the process tree
@@ -137,11 +149,21 @@ for port in 8000 8001; do
     exit 1
   fi
 done
+# Nothing serves yet, so this only proves the login host accepts the relay; it is closed again until
+# the servers answer.
+if [ -n "$SOCK" ]; then
+  if ! relay_up; then
+    echo "serve.slurm: no relay to $RELAY_HOST, so nobody could reach the servers: not loading the models (see $STATUS.relay.log)"
+    status failed
+    exit 1
+  fi
+  relay_stop
+fi
 if ! bash "$SERVE_SH" || ! cp "$WORK/probe/server.txt" "$STATUS.server"; then
   status failed
   exit 1
 fi
-if [ -n "$SOCK" ] && ! relay_start; then
+if [ -n "$SOCK" ] && ! relay_up; then
   echo "serve.slurm: the relay to $RELAY_HOST didn't come up (see $STATUS.relay.log)"
   relay_stop
   status failed
