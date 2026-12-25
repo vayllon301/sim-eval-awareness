@@ -41,4 +41,5 @@ jobs:
     # The job scripts' tests run them with zsh (tests/test_hopper_scripts.py).
     - name: Install zsh
       run: command -v zsh || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
-    - run: uv run --frozen pytest -q -m "not docker"
+    # One worker per core. pytest-xdist is added here and not to uv.lock, which is part of every run's fingerprint.
+    - run: uv run --frozen --with pytest-xdist==3.9.0 pytest -q -n auto --dist loadgroup -m "not docker"

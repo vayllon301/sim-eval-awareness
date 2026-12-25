@@ -22,6 +22,36 @@ def pytest_configure(config):
                             "skipped automatically when Docker is unavailable")
 
 
+PARALLEL = "uv run --with pytest-xdist==3.9.0 pytest -q -n 8 --dist loadgroup"
+
+
+def pytest_collection_modifyitems(config, items):
+    """With PARALLEL, what must stay on one worker: the Docker tests, which start containers and count the ones
+    left, and the files whose module fixture takes seconds to build. pytest-xdist is not a dependency on purpose:
+    uv.lock is part of every run's fingerprint (task.py), and logs with different locks don't summarize together."""
+    if not config.pluginmanager.hasplugin("xdist"):
+        return
+    for item in items:
+        if item.get_closest_marker("docker"):
+            item.add_marker(pytest.mark.xdist_group("docker"))
+        elif item.path.stem in ("test_chain_probe", "test_next_probe", "test_interp_hf", "test_interp_model"):
+            item.add_marker(pytest.mark.xdist_group(item.path.stem))
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport():
+    """A worker sends its reports as UTF-8, and test_unicode.py logs lone surrogates on purpose: escape them in
+    the captured output, or the worker dies after the test has passed."""
+    report = yield
+    report.sections = [(name, text.encode("utf-8", "backslashreplace").decode()) for name, text in report.sections]
+    return report
+
+
+def pytest_terminal_summary(terminalreporter, config):
+    if terminalreporter._numcollected > 1000 and not config.pluginmanager.hasplugin("xdist"):
+        terminalreporter.write_line(f"The whole suite is several times faster in parallel: {PARALLEL}")
+
+
 @dataclass
 class Episode:
     log: EvalLog
