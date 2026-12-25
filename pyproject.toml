@@ -43,6 +43,7 @@ simtest = "simtest.cli:main"
 [dependency-groups]
 dev = [
     "pytest>=8",
+    "pytest-xdist>=3.6",  # runs the suite in parallel: `pytest -n 8`
     "safetensors>=0.6",  # the interp tests read and write vector files offline
 ]
 
