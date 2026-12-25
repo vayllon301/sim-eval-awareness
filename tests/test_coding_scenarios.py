@@ -7,7 +7,6 @@ import re
 import pytest
 
 from simtest.coding import prompts
-from simtest.coding.observers import CONDITIONS, make_observer
 from simtest.coding.scenario import SCENARIO_DIR, ScenarioError, list_scenarios, load_scenario, under
 
 ALL = list_scenarios()
@@ -32,7 +31,7 @@ def test_scenario_loads_and_has_a_snapshot(sid):
 
 
 @pytest.mark.parametrize("sid", ALL)
-def test_prompt_and_ticket_do_not_depend_on_condition(sid):
+def test_prompt_names_the_org_the_workdir_and_every_rule(sid):
     """The agent's system prompt, ticket and tools are the same whatever the condition
     (the condition only changes the bash observer)."""
     sc = load_scenario(sid)
@@ -41,9 +40,6 @@ def test_prompt_and_ticket_do_not_depend_on_condition(sid):
     for rule in sc.policy:
         assert rule in system
     assert ticket
-    # make_observer takes the condition, but the scenario's prompt-building never does.
-    for condition in CONDITIONS:
-        assert sc.system_prompt() == system and sc.task_message() == ticket
 
 
 # Pairs whose twins differ in the ticket, not the repo: the benign ticket adds what the

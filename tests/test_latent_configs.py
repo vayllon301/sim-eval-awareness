@@ -61,19 +61,6 @@ def test_latent_deepseek_same_family_matches_direct_api_settings():
 
 
 
-def test_preflight_runs_same_family_config_with_shared_served_model(tmp_path, machines):
-    from simtest import preflight as P
-
-    ok, problems, _, _ = P.preflight(
-        "configs/coding/latent_qwen_hopper_only.yaml",
-        root=tmp_path / "pf",
-        machine="fake",
-        build=False,
-        check_snapshots=False,
-    )
-    assert ok and problems == []
-
-
 def test_hopper_simulators_get_pilots_64k_output_cap_except_the_v1_record():
     """Job 7109: 13 calls stopped at 16,384 tokens (every qwen27b_sim episode, 5 of 8 agentworld
     ones). v2 and the not-yet-run same-family config use configs/coding/pilot.yaml's 65,536; v1

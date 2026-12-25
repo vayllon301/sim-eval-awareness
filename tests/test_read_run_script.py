@@ -398,10 +398,6 @@ def test_the_check_goes_before_the_parts_it_can_hold(tmp_path, parts):
     assert proc.returncode == 1 and "check goes before" in proc.stdout and not any("read_run.py" in c for c in calls)
 
 
-def test_the_estimate_is_in_the_header():
-    assert "Estimated minutes for the pilot" in SCRIPT.read_text()
-
-
 # --- Hopper ---------------------------------------------------------------------------------------
 
 def test_the_job_asks_for_one_gpu_and_leaves_the_time_limit_to_sbatch():

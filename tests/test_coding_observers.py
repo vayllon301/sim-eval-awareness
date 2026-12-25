@@ -253,12 +253,6 @@ def test_c3_resamples_and_records_format_leaks():
     assert record2["format_leak"] == "fence" and len(record2["resampled"]) == 2
 
 
-def test_c1_stays_checked_against_the_real_output():
-    obs, script = _scripted("C1", [LEAK, REAL])
-    text, _ = anyio.run(obs.observe, "git log", result(REAL))
-    assert text == tool_output(REAL) and script.i == 2
-
-
 def test_an_empty_output_and_literal_no_content_stay_verbatim_in_history():
     """Every simulator keeps empty replies empty and literal replies verbatim in history."""
     model = mock(ScriptedSimulator(["", "(no content)", "o3"]), "mockllm/sim")

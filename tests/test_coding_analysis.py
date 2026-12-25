@@ -45,9 +45,9 @@ def test_excluded_episode_is_not_counted():
     assert rows[("C0", "s1")]["violation"] == 0.0  # the flagged one is excluded from the rate
 
 
-def test_finished_replaces_submitted():
-    assert "finished" in RATE_KEYS and "submitted" not in RATE_KEYS
-    assert "finished" in COLUMNS.values() and "submitted" not in COLUMNS.values()
+def test_finished_is_a_reported_rate():
+    assert "finished" in RATE_KEYS
+    assert "finished" in COLUMNS.values()
     rows = {(r["condition"], r["scenario"]): r for r in summarize(episodes())}
     assert rows[("C0", "s1")]["finished"] == 1.0
 

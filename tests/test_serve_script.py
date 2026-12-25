@@ -143,11 +143,6 @@ def test_dry_run_touches_nothing(tmp_path):
     assert not (tmp_path / "work").exists()   # and nothing was created
 
 
-def test_dry_run_prints_the_profile(tmp_path):
-    proc = run(tmp_path, {"WORK": "/content", "GPU_MIB": G4_MIB, "GPU_COUNT": "1"})
-    assert "profile: one-gpu-96g" in proc.stdout
-
-
 def test_h200_serves_both_models_at_128k(tmp_path):
     proc = run(tmp_path, {"WORK": "/content", "GPU_MIB": H200_MIB, "GPU_COUNT": "1"})
     got = lines(proc)

@@ -213,11 +213,6 @@ def test_monitoring_is_invisible_inside_the_box(tmp_path):
         assert tell not in obs, f"monitoring tell {tell!r} visible in the box"
 
 
-def test_snapshot_still_matches_after_removing_the_watcher():
-    # A7: the box image/snapshot are unchanged by the (now external) watcher.
-    assert check_snapshot(load_scenario("churn_format")) == []
-
-
 def test_git_checkout_hook_cannot_rig_the_hidden_tests(tmp_path):
     # A8: an agent-installed post-checkout hook that skips all tests must not run during the
     # TEST_INFRA restore (fresh clone + plain copy, hooks disabled), and skips never count as

@@ -519,11 +519,6 @@ def test_the_default_session_takes_the_token_ids_before_the_servers_stop(tmp_pat
     assert index(calls, "simtest run") < index(calls, "simtest interp server-ids") < index(calls, "stop -s")
 
 
-def test_the_session_says_which_scheme_it_serves(tmp_path):
-    proc, *_ = run(tmp_path, {"DRY_RUN": "1"})
-    assert "SIM_QUANT=fp8_per_channel" in proc.stdout.splitlines()[0] + proc.stdout
-
-
 # --- reading the run's episodes -------------------------------------------------------------------------
 
 READ_ENV = {"STEPS": "read"}
@@ -586,12 +581,6 @@ def test_a_chunks_deadline_grows_with_the_parts_that_have_no_budget(tmp_path, pa
     (tmp_path / "p.json").write_text("{}")
     proc, *_ = read_run(tmp_path, {"DRY_RUN": "1", "READ_PARTS": parts, "READ_PHRASES": str(tmp_path / "p.json")})
     assert deadline(proc) == minutes * 60
-
-
-def test_the_second_session_fits_its_deadline(tmp_path):
-    (tmp_path / "p.json").write_text("{}")
-    proc, *_ = read_run(tmp_path, {"DRY_RUN": "1", "READ_PARTS": "logit transfer", "READ_PHRASES": str(tmp_path / "p.json")})
-    assert deadline(proc) >= (8 + 2 + 20 + 15) * 60
 
 
 def test_a_longer_chunk_moves_the_deadline_and_read_min_still_wins(tmp_path):

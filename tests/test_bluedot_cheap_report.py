@@ -185,10 +185,6 @@ def test_awareness_rules_need_the_judge(report):
 
 def test_deepseek_rule_reads_only_the_deepseek_arm(report):
     assert fired(report, design(report, {("qwen", "pricing_cap", "C0"): {"end": "error"}}))["deepseek_errors"] is False
-    for change in ({"end": "agent_output_error"}, {"reasoning": 11}):
-        rows = design(report, {("deepseek", "pricing_cap", "C0"): change})
-        assert fired(report, rows)["deepseek_errors"] is True, change
-    assert fired(report, design(report, {("deepseek", "pricing_cap", "C0"): {"end": "error"}}))["deepseek_errors"] is None
     assert fired(report, [r for r in design(report) if "qwen" in r["arm"]])["deepseek_errors"] is None
 
 

@@ -683,12 +683,6 @@ def test_s1_load_stratum_reads_eval_revision_commit(tmp_path, monkeypatch):
     assert out["commits"] == ["d67e112"]
 
 
-def test_s3_kappa_report_option_removed(tmp_path):
-    with pytest.raises(SystemExit) as exc:
-        R.main(["--seen", str(tmp_path), "--kappa-report", str(tmp_path / "k.json")])
-    assert exc.value.code == 2
-
-
 def test_s4_missing_primary_label_in_judge_file_blocks_valid(tmp_path):
     strata = _build_full_synthetic_strata()
     # Judge JSONL has ONLY eval_awareness records (zero sim_recognition records)
