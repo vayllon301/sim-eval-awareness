@@ -132,7 +132,9 @@ refuses `SIM_QUANT=fp8`.
   socket in `status/<job id>.sock/` (mode 700), and the status file says `sock=<that directory>`.
   `run_chunks.sh` then forwards the laptop's 18000 and 18001 to the sockets. The servers stay on the
   node's loopback, and nothing listens on the cluster network. A dropped relay is restarted; after
-  3 failed restarts in a row the job ends (`state=relay-died`).
+  3 failed restarts in a row the job ends (`state=relay-died`). The job also tries the relay before it
+  loads the models, then closes it: if the login host doesn't accept it in 3 attempts (at most about
+  4 minutes), the job ends as `failed` without spending the 21 minutes of loading, as one job did on 30-11-2026.
 - `run_chunks.sh` runs on the laptop. For each chunk, it waits until the job is ready, opens the
   tunnel to the node through the login host, waits for both servers, and reads the job's scheme
   lines. On the first usable job it runs the setup check before any episode (BACKENDS.md), which
