@@ -24,7 +24,14 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 jobs:
   test:
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    # The suite in six parts at once, each on its own arm64 machine: 4 cores like
+    # the x64 one and faster at this suite. pytest-split deals the tests out, so a
+    # new test lands in some part by itself.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04-arm' }}
     timeout-minutes: 10
     steps:
     - uses: actions/checkout@v4
@@ -40,6 +47,10 @@ jobs:
     - run: npm ci --prefix tests/js
     # The job scripts' tests run them with zsh (tests/test_hopper_scripts.py).
     - name: Install zsh
-      run: command -v zsh || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
-    # One worker per core. pytest-xdist is added here and not to uv.lock, which is part of every run's fingerprint.
-    - run: uv run --frozen --with pytest-xdist==3.9.0 pytest -q -n auto --dist loadgroup -m "not docker"
+      run: command -v zsh || sudo apt-get install -y -qq zsh || { sudo apt-get update -qq && sudo apt-get install -y -qq zsh; }
+    # One worker per core. pytest-xdist and pytest-split are added here and not to uv.lock, which is part of every
+    # run's fingerprint.
+    - run: >-
+        uv run --frozen --with pytest-xdist==3.9.0 --with pytest-split==0.11.0
+        pytest -q -n auto --dist loadgroup -m "not docker"
+        --splits 6 --group ${{ matrix.part }} --splitting-algorithm least_duration
