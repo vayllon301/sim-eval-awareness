@@ -168,8 +168,9 @@ def test_the_one_gpu_profile_is_refused_where_serve_sh_picks_another(tmp_path):
 # The relay (RELAY_HOST): ssh -R from the node publishes both servers as sockets on the login host.
 # The stub binds the -R socket paths (from their directory: macOS caps a socket path at 104 bytes),
 # then stays up, or drops after 0.3 s for its first RELAY_SHORT calls, or fails from call
-# RELAY_FAIL_FROM on.
+# RELAY_FAIL_FROM on, or fails on call RELAY_FAIL_AT alone. Call 1 is the job's trial before serve.sh.
 RELAY_SSH = REC + """n=$(grep -c '^ssh' "$STATE/calls.log")
+if [ "$n" -eq "${RELAY_FAIL_AT:-0}" ]; then exit 255; fi
 if [ "${RELAY_FAIL_FROM:-0}" -ne 0 ] && [ "$n" -ge "$RELAY_FAIL_FROM" ]; then exit 255; fi
 if [ "${RELAY_HANG_FROM:-0}" -ne 0 ] && [ "$n" -ge "$RELAY_HANG_FROM" ]; then exec sleep 30; fi   # never connects
 for a in "$@"; do case "$a" in *.sock:127.0.0.1:*)
@@ -180,13 +181,13 @@ if [ "$n" -le "${RELAY_SHORT:-0}" ]; then sleep 0.3; exit 255; fi
 exec sleep 30
 """
 RELAY_ENV = {"RELAY_HOST": "hopper-head.internal", "RELAY_KEY": "/home/v/.ssh/relay_key", "RELAY_TICK": "0.05",
-             "RELAY_WAIT": "40", "PYTHON": sys.executable}
+             "RELAY_WAIT": "40", "RELAY_RETRY": "0.05", "PYTHON": sys.executable}
 
 
-def run_relay(tmp_path: Path, env: dict):
+def run_relay(tmp_path: Path, env: dict, background=False):
     (tmp_path / "stubs").mkdir(exist_ok=True)
     stub_dir(tmp_path, {"ssh": RELAY_SSH})
-    return run_slurm(tmp_path, {**RELAY_ENV, **env})
+    return run_slurm(tmp_path, {**RELAY_ENV, **env}, background)
 
 
 def ssh_calls(state: Path) -> list[str]:
@@ -206,7 +207,8 @@ def test_the_relay_publishes_both_servers_as_sockets_before_ready(tmp_path):
     first = status(tmp_path, state / "status-at-first-check")
     sock = tmp_path / "status" / "42.sock"
     assert first["state"] == "ready" and first["sock"] == str(sock)
-    (call,) = ssh_calls(state)
+    trial, call = ssh_calls(state)
+    assert trial == call                                        # what is tried before loading is what serves
     assert f"-R {sock}/agent.sock:127.0.0.1:8000" in call and f"-R {sock}/simulator.sock:127.0.0.1:8001" in call
     assert "-i /home/v/.ssh/relay_key" in call and "ExitOnForwardFailure=yes" in call and " -N " in call
     assert call.endswith(" hopper-head.internal")
@@ -217,27 +219,64 @@ def test_the_relay_publishes_both_servers_as_sockets_before_ready(tmp_path):
 
 @pytest.mark.skipif(BASH is None, reason="needs bash")
 def test_a_relay_that_never_comes_up_fails_the_job_before_ready(tmp_path):
-    proc, state = run_relay(tmp_path, {"RELAY_FAIL_FROM": "1"})
+    proc, state = run_relay(tmp_path, {"RELAY_FAIL_FROM": "2", "FAKE_SERVERS": "1"})
     assert proc.returncode == 1
     assert status(tmp_path)["state"] == "failed"
     assert not (state / "status-at-first-check").exists()        # never said ready
     assert "relay" in proc.stdout
+    assert len(ssh_calls(state)) == 4                            # the trial, then 3 attempts
+    assert not any(alive(x) for x in server_pids(state))
+
+
+@pytest.mark.skipif(BASH is None, reason="needs bash")
+@pytest.mark.parametrize("fault", [{"RELAY_FAIL_FROM": "1"}, {"RELAY_HANG_FROM": "1", "RELAY_WAIT": "5"}])
+def test_a_job_whose_relay_cannot_work_never_loads_the_models(tmp_path, fault):
+    """Job 7325 loaded both for 25 minutes, then found that the login host wasn't answering."""
+    proc, state = run_relay(tmp_path, fault)
+    assert proc.returncode == 1
+    assert status(tmp_path)["state"] == "failed"
+    assert "not loading the models" in proc.stdout
+    assert len(ssh_calls(state)) == 3                            # RELAY_TRIES
+    assert not (state / "serving").exists()                      # serve.sh never ran
+
+
+@pytest.mark.skipif(BASH is None, reason="needs bash")
+@pytest.mark.parametrize("failed_call", ["1", "2"])
+def test_one_failed_relay_attempt_does_not_end_the_job(tmp_path, failed_call):
+    """Before the load (call 1) or once both servers are up (call 2)."""
+    proc, state = run_relay(tmp_path, {"RELAY_FAIL_AT": failed_call, "HEALTHY_CHECKS": "2"})
+    assert status(tmp_path, state / "status-at-first-check")["state"] == "ready"
+    assert len(ssh_calls(state)) == 3
+
+
+@pytest.mark.skipif(BASH is None, reason="needs bash")
+def test_the_trial_relay_is_closed_while_the_models_load(tmp_path):
+    p, state = run_relay(tmp_path, {"FAKE_SERVERS": "1", "FAKE_SLOW": "1"}, background=True)
+    for _ in range(400):
+        if (state / "agent-up").exists():
+            break
+        time.sleep(0.05)
+    sock = tmp_path / "status" / "42.sock"
+    assert (state / "agent-up").exists() and len(ssh_calls(state)) == 1
+    assert not (sock / "agent.sock").exists() and not (sock / "simulator.sock").exists()
+    p.communicate(timeout=30)                                   # the stub's load then fails, and the job ends
+    assert status(tmp_path)["state"] == "failed"
 
 
 @pytest.mark.skipif(BASH is None, reason="needs bash")
 def test_a_dropped_relay_is_restarted(tmp_path):
-    proc, state = run_relay(tmp_path, {"RELAY_SHORT": "1", "HEALTHY_CHECKS": "30"})
-    assert len(ssh_calls(state)) >= 2
+    proc, state = run_relay(tmp_path, {"RELAY_SHORT": "2", "HEALTHY_CHECKS": "30"})
+    assert len(ssh_calls(state)) >= 3
     assert "the relay dropped and is back" in proc.stdout
     assert status(tmp_path)["state"] == "server-died"            # it ended on the servers, not the relay
 
 
 @pytest.mark.skipif(BASH is None, reason="needs bash")
 def test_a_relay_that_cannot_be_restarted_ends_the_job(tmp_path):
-    proc, state = run_relay(tmp_path, {"RELAY_SHORT": "1", "RELAY_FAIL_FROM": "2"})
+    proc, state = run_relay(tmp_path, {"RELAY_SHORT": "2", "RELAY_FAIL_FROM": "3"})
     assert proc.returncode == 1
     assert status(tmp_path)["state"] == "relay-died"
-    assert len(ssh_calls(state)) == 4                            # the first, then 3 failed restarts
+    assert len(ssh_calls(state)) == 5                            # the trial, the first, then 3 failed restarts
 
 
 def alive(pgid: int) -> bool:
@@ -407,10 +446,10 @@ def test_an_earlier_jobs_process_groups_are_not_this_jobs_to_stop(tmp_path):
 @pytest.mark.skipif(BASH is None, reason="needs bash")
 def test_a_relay_restart_that_hangs_is_stopped_and_counted(tmp_path):
     """A restart whose ssh never connects must not stay alive and pass the next health check."""
-    proc, state = run_relay(tmp_path, {"RELAY_SHORT": "1", "RELAY_HANG_FROM": "2", "RELAY_WAIT": "5"})
+    proc, state = run_relay(tmp_path, {"RELAY_SHORT": "2", "RELAY_HANG_FROM": "3", "RELAY_WAIT": "5"})
     assert proc.returncode == 1
     assert status(tmp_path)["state"] == "relay-died"
-    assert len(ssh_calls(state)) == 4
+    assert len(ssh_calls(state)) == 5
 
 
 @pytest.mark.skipif(BASH is None, reason="needs bash")
